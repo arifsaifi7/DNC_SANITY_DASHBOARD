@@ -82,6 +82,59 @@ def read_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+# Matches the broken pattern that caused ORA-01722 on PASSWORD_EXPIRY:
+#   EXPIRY || '' AS EXPIRY   /   CHANGE_DT || '' AS CHANGE_DT
+_BAD_CONCAT_AS_RE = re.compile(
+    r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\|\|\s*''\s+AS\s+\1\b",
+    re.IGNORECASE,
+)
+
+
+def sanitize_sql(sql: str) -> str:
+    """Strip `COL || '' AS COL` wrappers that trigger ORA-01722 on some views."""
+    if not sql:
+        return sql
+    return _BAD_CONCAT_AS_RE.sub(r"\1", sql)
+
+
+def sanitize_queries_inplace(queries: dict) -> bool:
+    """Fix bad SQL in-memory (and on disk). Returns True if anything changed."""
+    changed = False
+    for _pid, entry in queries.items():
+        if not isinstance(entry, dict):
+            continue
+        sql = entry.get("sql")
+        if isinstance(sql, str) and _BAD_CONCAT_AS_RE.search(sql):
+            entry["sql"] = sanitize_sql(sql)
+            changed = True
+        fbs = entry.get("sql_fallbacks")
+        if isinstance(fbs, list):
+            new_fbs = []
+            for item in fbs:
+                if isinstance(item, str) and _BAD_CONCAT_AS_RE.search(item):
+                    new_fbs.append(sanitize_sql(item))
+                    changed = True
+                else:
+                    new_fbs.append(item)
+            entry["sql_fallbacks"] = new_fbs
+    return changed
+
+
+def read_queries() -> dict:
+    """Load queries.json and auto-repair the known ORA-01722 SQL pattern."""
+    queries = read_json(QUERIES_PATH)
+    if sanitize_queries_inplace(queries):
+        try:
+            write_queries_atomic(queries)
+            print(
+                "[queries] Auto-fixed EXPIRY||'' / CHANGE_DT||'' SQL pattern "
+                "in queries.json (was causing ORA-01722)."
+            )
+        except Exception as e:  # noqa: BLE001
+            print(f"[queries] Auto-fix skipped (could not write): {e}")
+    return queries
+
+
 # Oracle driver — prefer cx_Oracle (already on the target host),
 # fall back to the newer oracledb if cx_Oracle isn't available.
 ORA_DRIVER_NAME = None
@@ -199,12 +252,25 @@ def _run_query_with_fallbacks(conn, sql: str, fallbacks=None):
 
     Used when a view raises ORA-01722 (bad TO_NUMBER inside the view) so we
     can transparently switch to a base table / safer SELECT.
+
+    Also auto-strips the known-bad `COL || '' AS COL` pattern before trying,
+    and prefers the cleaned SQL first when the stored SQL still has it.
     """
     tried = []
-    candidates = [sql] + list(fallbacks or [])
+    raw_primary = (sql or "").strip()
+    clean_primary = sanitize_sql(raw_primary).strip()
+    candidates = []
+    # Prefer cleaned SQL first when the stored one still has the bad pattern.
+    if clean_primary and clean_primary != raw_primary:
+        candidates.append(clean_primary)
+    if raw_primary:
+        candidates.append(raw_primary)
+    for fb in list(fallbacks or []):
+        fb_clean = sanitize_sql((fb or "").strip()).strip()
+        if fb_clean and fb_clean not in candidates:
+            candidates.append(fb_clean)
     last_err = None
     for candidate in candidates:
-        candidate = (candidate or "").strip()
         if not candidate:
             continue
         try:
@@ -231,7 +297,7 @@ def query_oracle(sql: str):
 
 # Build number — bump whenever we ship a fix so /healthz proves the Linux
 # box is actually running the new serve_stdlib.py (not a stale process).
-SERVER_BUILD = "2026-11-19-password-expiry-fallback-v3"
+SERVER_BUILD = "2026-12-02-ora01722-sql-autosanitize-v4"
 
 
 # --------------------------------------------------------------- templating
@@ -445,7 +511,7 @@ class Handler(BaseHTTPRequestHandler):
         if m:
             pid = unquote(m.group(1)).upper()
             try:
-                queries = read_json(QUERIES_PATH)
+                queries = read_queries()
                 if pid not in queries:
                     self._json(404, {"ok": False, "error": f"Unknown process: {pid}"})
                     return
@@ -489,11 +555,10 @@ class Handler(BaseHTTPRequestHandler):
             if "ORA-01722" in msg or "invalid number" in msg.lower():
                 msg = (
                     msg
-                    + "\n\nHint: Oracle is converting a non-numeric value to a "
-                    + "NUMBER (often inside a VIEW). Open "
-                    + f"/api/diag/{process_id} in the browser to see which "
-                    + "SQL candidates succeed, then paste the working SQL "
-                    + "into Add/Modify."
+                    + "\n\nHint: Do NOT use EXPIRY||'' wrappers. Restart after "
+                    + "copying the latest serve_stdlib.py + queries.json to "
+                    + "/home/brp_user/AUTOMATION_DIR/sanity then open "
+                    + f"/api/diag/{process_id} to see working SQL candidates."
                 )
             self._json(500, {
                 "ok": False,
@@ -515,7 +580,7 @@ class Handler(BaseHTTPRequestHandler):
             # go through the same normalisation/validation pipeline.
             body["process_id"] = pid
             _, new_entry = normalise_new_process(body)
-            queries = read_json(QUERIES_PATH)
+            queries = read_queries()
             if pid not in queries:
                 self._json(404, {"ok": False, "error": f"Unknown process: {pid}"})
                 return
@@ -557,7 +622,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         pid = unquote(m.group(1)).upper()
         try:
-            queries = read_json(QUERIES_PATH)
+            queries = read_queries()
             if pid not in queries:
                 self._json(404, {"ok": False, "error": f"Unknown process: {pid}"})
                 return
@@ -583,7 +648,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self._read_json_body()
             pid, entry = normalise_new_process(body)
-            queries = read_json(QUERIES_PATH)
+            queries = read_queries()
             if pid in queries:
                 self._json(409, {
                     "ok": False,
@@ -633,7 +698,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # ----- core -----
     def _serve_index(self):
-        queries = read_json(QUERIES_PATH)
+        queries = read_queries()
         processes = build_processes(queries)
         dashboard_as_of = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
         body = render_template(processes, dashboard_as_of).encode("utf-8")
@@ -645,7 +710,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _handle_sanity(self, process_id: str) -> dict:
-        queries = read_json(QUERIES_PATH)
+        queries = read_queries()
         if process_id not in queries:
             raise KeyError(process_id)
         entry = queries[process_id]
@@ -723,7 +788,7 @@ class Handler(BaseHTTPRequestHandler):
     def _handle_diag(self, process_id: str):
         """Try primary SQL + built-in candidates; return per-SQL pass/fail."""
         try:
-            queries = read_json(QUERIES_PATH)
+            queries = read_queries()
             entry = queries.get(process_id, {})
             primary = (entry.get("sql") or "").strip()
             configured_fb = entry.get("sql_fallbacks") or []
