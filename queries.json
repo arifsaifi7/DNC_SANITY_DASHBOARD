@@ -1,0 +1,811 @@
+{
+  "RECON_UTILITY": {
+    "label": "Recon utility",
+    "description": "Recon pending counts per server (alert view)",
+    "title_template": "RECON UTILITY ALERT {datetime}",
+    "datetime_format": "%d-%b-%Y %H:%M:%S",
+    "variant": "airtel",
+    "sql": "select SERVER,COUNT RECON_COUNT from fx_dnc.Recon_Stag_Status_1@PRDK6ADM where COUNT>=0 order by SERVER",
+    "thresholds": [
+      {
+        "column": "RECON_COUNT",
+        "op": ">",
+        "value": 10,
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "RECON_COUNT",
+        "op": ">",
+        "value": 5,
+        "color": "#fdba74"
+      },
+      {
+        "column": "RECON_COUNT",
+        "op": ">",
+        "value": 1,
+        "color": "#fed7aa"
+      },
+      {
+        "column": "RECON_COUNT",
+        "op": ">=",
+        "value": 0,
+        "color": "#b7f0a8"
+      },
+      {
+        "column": "COUNT",
+        "op": ">",
+        "value": 10,
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "COUNT",
+        "op": "<=",
+        "value": 9,
+        "color": "#fdba74"
+      },
+      {
+        "column": "COUNT",
+        "op": "<=",
+        "value": 4,
+        "color": "#fed7aa"
+      }
+    ]
+  },
+  "NON_INSTANT_SMS": {
+    "label": "Non instant SMS",
+    "description": "Non-instant SMS hourly status per CU",
+    "title_template": "FX6.0 NON INSTANT SMS Hourly status {datetime}",
+    "variant": "sms",
+    "columns": [
+      "CUNAME",
+      "TOTAL_CLEAR",
+      "H07",
+      "H08",
+      "H09",
+      "H10",
+      "H11",
+      "H12",
+      "H13",
+      "H14",
+      "H15",
+      "H16",
+      "H17",
+      "H18",
+      "H19",
+      "H20",
+      "H21",
+      "H22",
+      "H23",
+      "PENDENCY",
+      "FAIL",
+      "SOL_FAIL"
+    ],
+    "sql": "select a.CUNAME, TOTAL_CLEAR,H07, H08, H09, H10, H11, H12, H13, H14, H15, H16, H17, H18, H19, H20, H21, H22, H23,b.CURNT_HR_CNT as Pendency, c.FAILED as fail, c.SOL_FAIL from fx_dnc.TEMP_NONINST_SMS_HOURLY@PRDK6CAT a join fx_dnc.tmp_sms_Lhr_CNT@PRDK6CAT b  on a.CUNAME=b.Server join TEMP_NONINST_SMS_TGM@PRDK6CAT c on a.CUNAME=c.CUNAME order by a.CUNAME",
+    "thresholds": [
+      {
+        "column": "PENDENCY",
+        "op": ">",
+        "value": 10,
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "PENDENCY",
+        "op": ">",
+        "value": 0,
+        "color": "#fed7aa"
+      },
+      {
+        "column": "FAIL",
+        "op": ">=",
+        "value": 1,
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "SOL_FAIL",
+        "op": ">=",
+        "value": 1,
+        "color": "#f8a5a5"
+      }
+    ]
+  },
+  "INSTANT_SMS": {
+    "label": "Instant SMS",
+    "description": "Instant SMS hourly status per CU",
+    "title_template": "FX6.0 INSTANT SMS Hourly status {datetime}",
+    "variant": "sms",
+    "columns": [
+      "CUNAME",
+      "H00",
+      "H01",
+      "H02",
+      "H03",
+      "H04",
+      "H05",
+      "H06",
+      "H07",
+      "H08",
+      "H09",
+      "H10",
+      "H11",
+      "H12",
+      "H13",
+      "H14",
+      "H15",
+      "H16",
+      "H17",
+      "H18",
+      "H19",
+      "H20",
+      "H21",
+      "H22",
+      "H23",
+      "TOTAL_CLEAR",
+      "FAIL",
+      "SOL_FAIL"
+    ],
+    "sql": "select a.*,b.failed as Fail,b.SOL_FAIL from fx_dnc.TEMP_SMS_HOURLY_BY_DB_LINK@PRDK6CAT a join fx_dnc.TEMP_INSTSMS_CNT_TGM@PRDK6CAT b on a.CUNAME=b.CUNAME order by a.CUNAME",
+    "thresholds": [
+      {
+        "column": "FAIL",
+        "op": ">=",
+        "value": 1,
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "SOL_FAIL",
+        "op": ">=",
+        "value": 1,
+        "color": "#f8a5a5"
+      }
+    ],
+    "datetime_format": "%d-%b-%Y %H:%M:%S"
+  },
+  "THS_CORE": {
+    "label": "THS core",
+    "description": "THS / THSU / TBS / THR status per server",
+    "title_template": "FX6.0 THS CORE Alert{datetime}",
+    "datetime_format": "%d-%b-%Y %H:%M:%S",
+    "variant": "airtel",
+    "sql": "select * from (select SERVER,decode(THS,'1','THS is Running Fine','THS is Not Running') THS_STATUS, decode(THSU,'1','THSU is Running Fine','THSU is Not Running') THSU_STATUS, decode(TBS,'1','TBS is Running Fine','TBS is Not Running') TBS_STATUS, decode(THR,'1','THR is Running Fine','THR is Not Running') THR_STATUS from TMP_THS_Core_Alert@PRDK6ADM) a where server != 'TOTAL'",
+    "thresholds": [
+      {
+        "column": "THS_STATUS",
+        "op": "like",
+        "value": "%Not Running%",
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "THSU_STATUS",
+        "op": "like",
+        "value": "%Not Running%",
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "TBS_STATUS",
+        "op": "like",
+        "value": "%Not Running%",
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "THR_STATUS",
+        "op": "like",
+        "value": "%Not Running%",
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "THS_STATUS",
+        "op": "like",
+        "value": "%Running Fine%",
+        "color": "#b7f0a8"
+      },
+      {
+        "column": "THSU_STATUS",
+        "op": "like",
+        "value": "%Running Fine%",
+        "color": "#b7f0a8"
+      },
+      {
+        "column": "TBS_STATUS",
+        "op": "like",
+        "value": "%Running Fine%",
+        "color": "#b7f0a8"
+      },
+      {
+        "column": "THR_STATUS",
+        "op": "like",
+        "value": "%Running Fine%",
+        "color": "#b7f0a8"
+      }
+    ]
+  },
+  "PAYMENT_NOTIFICATION": {
+    "label": "Payment notification",
+    "description": "Replace with your payment sanity SQL",
+    "sql": "select a.*, b.PENDING,b.failed from TEMP_PAYNOTIFY_HOURLY@PRDK6CAT a join TEMP_PAYNOTIFY_CNT_TGM@PRDK6CAT b on a.CUNAME=b.CUNAME order by a.CUNAME",
+    "thresholds": [
+      {
+        "column": "PENDING",
+        "op": ">",
+        "value": 10,
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "PENDING",
+        "op": ">",
+        "value": 0,
+        "color": "#fed7aa"
+      },
+      {
+        "column": "PENDING",
+        "op": "==",
+        "value": 0,
+        "color": "#b7f0a8"
+      },
+      {
+        "column": "FAILED",
+        "op": ">=",
+        "value": 1,
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "FAILED",
+        "op": "==",
+        "value": 0,
+        "color": "#b7f0a8"
+      }
+    ],
+    "title_template": "Payment notification {datetime}",
+    "datetime_format": "%d-%b-%Y %H:%M:%S"
+  },
+  "BIP_BE_BATCH": {
+    "label": "BIP BE batch",
+    "description": "BIP BE batch performance trend per server",
+    "title_template": "FX6.0 BIP BE BATCH PERFORMANCE TREND AS ON {yesterday}",
+    "datetime_format": "%d-%b-%Y %H:%M:%S",
+    "variant": "bip",
+    "columns": [
+      "CUNAME",
+      "MIN_DATE",
+      "MAX_DATE",
+      "COUNT_ACT",
+      "ELAP_TIME"
+    ],
+    "sql": "SELECT CUNAME, TO_CHAR(MIN_DATE, 'YYYY-MM-DD HH24:MI:SS') AS MIN_DATE, TO_CHAR(MAX_DATE, 'YYYY-MM-DD HH24:MI:SS') AS MAX_DATE, COUNT_ACT, ELAP_TIME FROM TMP_DNC_MONIT_BIPBEBATCH_bkp@PRDK6CAT WHERE TRUNC(MIN_DATE) = TRUNC(SYSDATE - 1) AND RUN_PERIOD='Morning' ORDER BY CUNAME",
+    "datasets": {
+      "count_day1": "SELECT CUNAME, COUNT_ACT FROM TMP_DNC_MONIT_BIPBEBATCH_bkp@PDK6CAT WHERE TRUNC(MIN_DATE) = TRUNC(SYSDATE - 1) AND RUN_PERIOD='Morning' ORDER BY CUNAME",
+      "count_day2": "SELECT CUNAME, COUNT_ACT FROM TMP_DNC_MONIT_BIPBEBATCH_bkp@PDK6CAT WHERE TRUNC(MIN_DATE) = TRUNC(SYSDATE - 2) AND RUN_PERIOD='Morning' ORDER BY CUNAME",
+      "count_day3": "SELECT CUNAME, COUNT_ACT FROM TMP_DNC_MONIT_BIPBEBATCH_bkp@PDK6CAT WHERE TRUNC(MIN_DATE) = TRUNC(SYSDATE - 3) AND RUN_PERIOD='Morning' ORDER BY CUNAME",
+      "count_day4": "SELECT CUNAME, COUNT_ACT FROM TMP_DNC_MONIT_BIPBEBATCH_bkp@PDK6CAT WHERE TRUNC(MIN_DATE) = TRUNC(SYSDATE - 4) AND RUN_PERIOD='Morning' ORDER BY CUNAME",
+      "elap_day1": "SELECT CUNAME, ELAP_TIME FROM TMP_DNC_MONIT_BIPBEBATCH_bkp@PDK6CAT WHERE TRUNC(MIN_DATE) = TRUNC(SYSDATE - 1) AND RUN_PERIOD='Morning' ORDER BY CUNAME",
+      "elap_day2": "SELECT CUNAME, ELAP_TIME FROM TMP_DNC_MONIT_BIPBEBATCH_bkp@PDK6CAT WHERE TRUNC(MIN_DATE) = TRUNC(SYSDATE - 2) AND RUN_PERIOD='Morning' ORDER BY CUNAME",
+      "elap_day3": "SELECT CUNAME, ELAP_TIME FROM TMP_DNC_MONIT_BIPBEBATCH_bkp@PDK6CAT WHERE TRUNC(MIN_DATE) = TRUNC(SYSDATE - 3) AND RUN_PERIOD='Morning' ORDER BY CUNAME",
+      "elap_day4": "SELECT CUNAME, ELAP_TIME FROM TMP_DNC_MONIT_BIPBEBATCH_bkp@PDK6CAT WHERE TRUNC(MIN_DATE) = TRUNC(SYSDATE - 4) AND RUN_PERIOD='Morning' ORDER BY CUNAME"
+    },
+    "charts": [
+      {
+        "title": "BIP BE Batch COUNT_ACT trend",
+        "y_title": "Process Count",
+        "x_title": "CUNAME",
+        "field": "COUNT_ACT",
+        "value_col": "COUNT_ACT",
+        "markers": [
+          "crossRot",
+          "circle",
+          "star",
+          "cross"
+        ],
+        "series": [
+          {
+            "label": "CNT_day-1",
+            "dataset": "count_day1"
+          },
+          {
+            "label": "CNT_day-2",
+            "dataset": "count_day2"
+          },
+          {
+            "label": "CNT_day-3",
+            "dataset": "count_day3"
+          },
+          {
+            "label": "CNT_day-4",
+            "dataset": "count_day4"
+          }
+        ]
+      },
+      {
+        "title": "BIP BE Batch elapse time trend",
+        "y_title": "Elapse_time in (MIN)",
+        "x_title": "CUNAME",
+        "field": "ELAP_TIME",
+        "alt_fields": [
+          "Elap_TIME"
+        ],
+        "value_col": "ELAP_TIME",
+        "markers": [
+          "crossRot",
+          "circle",
+          "star",
+          "cross"
+        ],
+        "series": [
+          {
+            "label": "Time_day-1",
+            "dataset": "elap_day1"
+          },
+          {
+            "label": "Time_day-2",
+            "dataset": "elap_day2"
+          },
+          {
+            "label": "Time_day-3",
+            "dataset": "elap_day3"
+          },
+          {
+            "label": "Time_day-4",
+            "dataset": "elap_day4"
+          }
+        ]
+      }
+    ],
+    "thresholds": [
+      {
+        "column": "ELAP_TIME",
+        "op": ">=",
+        "value": 600,
+        "color": "#FF6347"
+      },
+      {
+        "column": "ELAP_TIME",
+        "op": ">",
+        "value": 400,
+        "color": "#EEE8AA"
+      },
+      {
+        "column": "ELAP_TIME",
+        "op": "<=",
+        "value": 400,
+        "color": "#90EE90"
+      }
+    ]
+  },
+  "TREAT": {
+    "label": "Treat",
+    "description": "TREAT performance trend per server",
+    "title_template": "FX6.0 TREAT PERFORMANCE TREND AS ON {date}",
+    "datetime_format": "%d-%b-%Y %H:%M:%S",
+    "variant": "treat",
+    "columns": [
+      "CUNAME",
+      "Start_time",
+      "End_time",
+      "COUNT",
+      "Elp_TIME"
+    ],
+    "sql": "select CUNAME, TO_CHAR(MIN_DATE,'YYYY-MM-DD HH24:MI:SS') as Start_time, TO_CHAR(MAX_DATE,'YYYY-MM-DD HH24:MI:SS') as End_time, COUNT, TODAY_TIME as Elp_TIME from TMP_DNC_MONIT@PRDK6CAT where trunc(MIN_DATE)=trunc(sysdate) ORDER BY CUNAME",
+    "datasets": {
+      "count_today": "select CUNAME, COUNT from TMP_DNC_MONIT@PDK6CAT     where trunc(MIN_DATE)=trunc(sysdate)   ORDER BY CUNAME",
+      "count_day1": "select CUNAME, COUNT from TMP_DNC_MONIT_BKP@PDK6CAT where trunc(MIN_DATE)=trunc(sysdate-1) ORDER BY CUNAME",
+      "count_day2": "select CUNAME, COUNT from TMP_DNC_MONIT_BKP@PDK6CAT where trunc(MIN_DATE)=trunc(sysdate-2) ORDER BY CUNAME",
+      "count_day3": "select CUNAME, COUNT from TMP_DNC_MONIT_BKP@PDK6CAT where trunc(MIN_DATE)=trunc(sysdate-3) ORDER BY CUNAME",
+      "elap_today": "select CUNAME, TODAY_TIME from TMP_DNC_MONIT_BKP@PDK6CAT where trunc(MIN_DATE)=trunc(sysdate)   ORDER BY CUNAME",
+      "elap_day1": "select CUNAME, TODAY_TIME from TMP_DNC_MONIT_BKP@PDK6CAT where trunc(MIN_DATE)=trunc(sysdate-1) ORDER BY CUNAME",
+      "elap_day2": "select CUNAME, TODAY_TIME from TMP_DNC_MONIT_BKP@PDK6CAT where trunc(MIN_DATE)=trunc(sysdate-2) ORDER BY CUNAME",
+      "elap_day3": "select CUNAME, TODAY_TIME from TMP_DNC_MONIT_BKP@PDK6CAT where trunc(MIN_DATE)=trunc(sysdate-3) ORDER BY CUNAME"
+    },
+    "charts": [
+      {
+        "title": "TREAT COUNT trend",
+        "y_title": "Process Count",
+        "x_title": "CUNAME",
+        "field": "COUNT",
+        "value_col": "COUNT",
+        "markers": [
+          "crossRot",
+          "circle",
+          "star",
+          "cross"
+        ],
+        "series": [
+          {
+            "label": "CNT_today",
+            "dataset": "count_today"
+          },
+          {
+            "label": "CNT_day-1",
+            "dataset": "count_day1"
+          },
+          {
+            "label": "CNT_day-2",
+            "dataset": "count_day2"
+          },
+          {
+            "label": "CNT_day-3",
+            "dataset": "count_day3"
+          }
+        ]
+      },
+      {
+        "title": "TREAT elapse time trend",
+        "y_title": "Elapse_time in (MIN)",
+        "x_title": "CUNAME",
+        "field": "Elp_TIME",
+        "alt_fields": [
+          "TODAY_TIME"
+        ],
+        "value_col": "TODAY_TIME",
+        "markers": [
+          "crossRot",
+          "circle",
+          "star",
+          "cross"
+        ],
+        "series": [
+          {
+            "label": "Time_today",
+            "dataset": "elap_today"
+          },
+          {
+            "label": "Time_day-1",
+            "dataset": "elap_day1"
+          },
+          {
+            "label": "Time_day-2",
+            "dataset": "elap_day2"
+          },
+          {
+            "label": "Time_day-3",
+            "dataset": "elap_day3"
+          }
+        ]
+      }
+    ],
+    "thresholds": [
+      {
+        "column": "COUNT",
+        "op": "==",
+        "value": 0,
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "COUNT",
+        "op": ">",
+        "value": 0,
+        "color": "#b7f0a8"
+      },
+      {
+        "column": "ELP_TIME",
+        "op": ">=",
+        "value": 600,
+        "color": "#FF6347"
+      },
+      {
+        "column": "ELP_TIME",
+        "op": ">",
+        "value": 400,
+        "color": "#EEE8AA"
+      },
+      {
+        "column": "ELP_TIME",
+        "op": "<=",
+        "value": 400,
+        "color": "#90EE90"
+      }
+    ]
+  },
+  "CURE": {
+    "label": "Cure",
+    "description": "Replace with your Cure sanity SQL",
+    "sql": "select CUNAME, CURE_DT, COUNT from TMP_DNC_MONIT_CURE@PRDK6CAT order by CUNAME",
+    "thresholds": [
+      {
+        "column": "COUNT",
+        "op": "==",
+        "value": 0,
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "COUNT",
+        "op": ">",
+        "value": 0,
+        "color": "#b7f0a8"
+      }
+    ]
+  },
+  "QUEUE": {
+    "label": "Queue",
+    "description": "Replace with your Queue sanity SQL",
+    "sql": "select CUNAME, QUEUE_DT, COUNT from TMP_DNC_MONIT_QUEUE@PRDK6CAT order by CUNAME",
+    "thresholds": [
+      {
+        "column": "COUNT",
+        "op": "==",
+        "value": 0,
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "COUNT",
+        "op": ">",
+        "value": 0,
+        "color": "#b7f0a8"
+      }
+    ]
+  },
+  "IR_PACK_UTILITY": {
+    "label": "IR pack utility",
+    "description": "Replace with your IR pack utility sanity SQL",
+    "sql": "select count(*) IRPACKU_FC from bh_add_roaming_pack@PRDK6CAT where status=3 and trunc(status_date) = trunc(sysdate)and (NVL(status_reason,0) not like '%the max component attachment limit of the package is reached%')and (NVL(status_reason,0) not like '%BSDMResourceException Class: null%')",
+    "thresholds": [
+      {
+        "column": "IRPACKU_FC",
+        "op": ">",
+        "value": 0,
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "IRPACKU_FC",
+        "op": "==",
+        "value": 0,
+        "color": "#b7f0a8"
+      }
+    ]
+  },
+  "THS_DAEMON": {
+    "label": "THS daemon / THS daemon_run",
+    "description": "Replace with your THS daemon sanity SQL",
+    "sql": "SELECT 'TODO' AS NOTE, 0 AS CNT FROM DUAL",
+    "thresholds": [
+      {
+        "column": "CNT",
+        "op": ">",
+        "value": 10,
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "CNT",
+        "op": ">",
+        "value": 5,
+        "color": "#fdba74"
+      },
+      {
+        "column": "CNT",
+        "op": ">",
+        "value": 1,
+        "color": "#fed7aa"
+      },
+      {
+        "column": "CNT",
+        "op": "==",
+        "value": 0,
+        "color": "#b7f0a8"
+      }
+    ]
+  },
+  "OCB_BATCH_PROCESSOR": {
+    "label": "OCB batch processor",
+    "description": "Replace with your OCB batch processor sanity SQL",
+    "sql": "SELECT 'TODO' AS NOTE, 0 AS CNT FROM DUAL",
+    "thresholds": [
+      {
+        "column": "CNT",
+        "op": ">",
+        "value": 10,
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "CNT",
+        "op": ">",
+        "value": 5,
+        "color": "#fdba74"
+      },
+      {
+        "column": "CNT",
+        "op": ">",
+        "value": 1,
+        "color": "#fed7aa"
+      },
+      {
+        "column": "CNT",
+        "op": "==",
+        "value": 0,
+        "color": "#b7f0a8"
+      }
+    ]
+  },
+  "LCO_TD": {
+    "label": "LCO TD",
+    "description": "LCO TD sanity check",
+    "sql": "select * from LCO_TD_SCRIPT_ALERT_TGM@PRDK6ADM where CUNAME not in ('PDK6CU51', 'ERROR')",
+    "title_template": "LCO TD {datetime}",
+    "datetime_format": "%d-%b-%Y %H:%M:%S",
+    "variant": "airtel",
+    "thresholds": [
+      {
+        "column": "STATUS",
+        "op": "like",
+        "value": "%FAIL%",
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "STATUS",
+        "op": "like",
+        "value": "%ERROR%",
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "STATUS",
+        "op": "like",
+        "value": "%WARN%",
+        "color": "#fed7aa"
+      },
+      {
+        "column": "STATUS",
+        "op": "like",
+        "value": "%SUCCESS%",
+        "color": "#b7f0a8"
+      },
+      {
+        "column": "STATUS",
+        "op": "like",
+        "value": "%OK%",
+        "color": "#b7f0a8"
+      }
+    ]
+  },
+  "WOR_STATUS_NORMAL": {
+    "label": "WOR STATUS NORMAL",
+    "description": "WOR STATUS NORMAL sanity check",
+    "sql": "select * from TMP_IR_seq_monit@PRDK6CAT where PROCESS_NAME in ('WOR NRTRDE','WOR TAPIN') and EXECUTION_MODE='NORMAL' order by DB_NAME",
+    "title_template": "WOR STATUS NORMAL {datetime}",
+    "datetime_format": "%d-%b-%Y %H:%M:%S",
+    "variant": "vi",
+    "thresholds": [
+      {
+        "column": "EXCEDED_TIME",
+        "op": ">=",
+        "value": 180,
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "EXCEDED_TIME",
+        "op": "<",
+        "value": 180,
+        "color": "#90EE90"
+      }
+    ]
+  },
+  "LCO_DBR": {
+    "label": "LCO DBR",
+    "description": "LCO_DBR sanity check",
+    "sql": "select * from DBR_SCRIPT_ALERT_TGM@PRDK6ADM where CUNAME not in ('PDK6CU51','PDK6CU47', 'ERROR')",
+    "title_template": "LCO DBR {datetime}",
+    "datetime_format": "%d-%b-%Y %H:%M:%S",
+    "variant": "vi",
+    "thresholds": [
+      {
+        "column": "STATUS",
+        "op": "like",
+        "value": "%SUCCESS%",
+        "color": "#90EE90"
+      },
+      {
+        "column": "STATUS",
+        "op": "like",
+        "value": "%FAIL%",
+        "color": "#FF6347"
+      },
+      {
+        "column": "STATUS",
+        "op": "like",
+        "value": "%WARN%",
+        "color": "#fed7aa"
+      }
+    ]
+  },
+  "BIP_BE_IR": {
+    "label": "BIP BE IR (NORMAL)",
+    "description": "BIP BE IR sanity check",
+    "sql": "select * from TMP_IR_seq_monit@PRDK6CAT where PROCESS_NAME in ('BIP BE IR') order by EXECUTION_MODE",
+    "title_template": "BIP BE IR (Normal) {datetime}",
+    "datetime_format": "%d-%b-%Y %H:%M:%S",
+    "thresholds": [
+      {
+        "column": "EXCEDED_TIME",
+        "op": ">",
+        "value": 30,
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "EXCEDED_TIME",
+        "op": "<=",
+        "value": 30,
+        "color": "#90EE90"
+      }
+    ],
+    "variant": "sunset"
+  },
+  "LCO_PUBLISH_KCI": {
+    "label": "LCO PUBLISH KCI",
+    "description": "LCO PUBLISH KCI sanity check",
+    "sql": "select * from LCO_TD_SCRIPT_ALERT_TGM@PRDK6ADM where CUNAME not in ('PDK6CU51', 'ERROR')",
+    "title_template": "LCO PUBLISH KCI {datetime}",
+    "datetime_format": "%d-%b-%Y %H:%M:%S",
+    "variant": "vi",
+    "thresholds": [
+      {
+        "column": "STATUS",
+        "op": "like",
+        "value": "%SUCCESS%",
+        "color": "#90EE90"
+      },
+      {
+        "column": "STATUS",
+        "op": "like",
+        "value": "%WARN%",
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "STATUS",
+        "op": "like",
+        "value": "%FAIL%",
+        "color": "#FF6347"
+      }
+    ]
+  },
+  "WOR_STATUS_AMP": {
+    "label": "WOR STATUS AMP",
+    "description": "WOR STATUS AMP sanity check",
+    "sql": "select * from TMP_IR_seq_monit@PRDK6CAT where PROCESS_NAME in ('WOR NRTRDE','WOR TAPIN') and EXECUTION_MODE='AMP' order by DB_NAME",
+    "title_template": "WOR STATUS AMP {datetime}",
+    "datetime_format": "%d-%b-%Y %H:%M:%S",
+    "thresholds": [
+      {
+        "column": "EXCEDED_TIME",
+        "op": ">=",
+        "value": 90,
+        "color": "#FF6347"
+      }
+    ]
+  },
+  "PROD_PASSWORD_EXPIRY": {
+    "label": "PROD PASSWORD EXPIRY",
+    "description": "PROD PASSWORD EXPIRY sanity check",
+    "sql": "select USERID, USER_TYPE, SERVER, EXPIRY, CHANGE_DT, REMARKS from fx_dnc.PASSWORD_EXPIRY_ALERT@PRDK6ADM order by USERID",
+    "sql_fallbacks": [
+      "select USERID, USER_TYPE, SERVER, EXPIRY, CHANGE_DT, REMARKS from fx_dnc.PASSWORD_EXPIRY@PRDK6ADM order by USERID",
+      "select USERID, USER_TYPE, SERVER, EXPIRY, CHANGE_DT, REMARKS from fx_dnc.PASSWORD_EXPIRY_TGM@PRDK6ADM order by USERID",
+      "select USERID, USER_TYPE, SERVER, EXPIRY, CHANGE_DT, REMARKS from fx_dnc.TMP_PASSWORD_EXPIRY@PRDK6ADM order by USERID",
+      "select USERID, USER_TYPE, SERVER, EXPIRY, CHANGE_DT, REMARKS from PASSWORD_EXPIRY_ALERT@PRDK6ADM order by USERID",
+      "select USERID, USER_TYPE, SERVER, EXPIRY, CHANGE_DT, REMARKS from fx_dnc.PASSWORD_EXPIRY_ALERT@PRDK6ADM"
+    ],
+    "title_template": "PROD PASSWORD EXPIRY",
+    "datetime_format": "%d-%b-%Y %H:%M:%S",
+    "variant": "airtel",
+    "thresholds": [
+      {
+        "column": "EXPIRY",
+        "op": "<=",
+        "value": "sysdate",
+        "color": "#FF6347"
+      },
+      {
+        "column": "EXPIRY",
+        "op": "<=",
+        "value": "sysdate+15",
+        "color": "#f8a5a5"
+      },
+      {
+        "column": "EXPIRY",
+        "op": "<=",
+        "value": "sysdate+30",
+        "color": "#fdba74"
+      },
+      {
+        "column": "EXPIRY",
+        "op": ">",
+        "value": "sysdate+30",
+        "color": "#90EE90"
+      }
+    ]
+  }
+}

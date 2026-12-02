@@ -1,0 +1,2485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DNC Process Sanity Dashboard</title>
+  <!-- Chart.js: prefer the locally-vendored copy (works air-gapped),
+       fall back to CDN only if /static/ is missing for some reason. -->
+  <script src="/static/chart.umd.min.js"></script>
+  <script>
+    if (typeof Chart === "undefined") {
+      document.write(
+        '<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"><\/script>'
+      );
+    }
+  </script>
+  <style>
+    :root {
+      /* Amdocs reference dashboard palette — dark violet body, near-black
+         toolbar, magenta/violet glow underneath. */
+      --bg: #190a35;
+      --bg-2: #0a0418;
+      --toolbar: #0c0820;
+      --toolbar-2: #14082a;
+      --panel: #1c1235;
+      --panel-2: #2a1750;
+      --border: #3a1e6a;
+      --text: #ece6ff;
+      --muted: #b6a8cf;
+      --accent: #a855f7;
+      --accent-hover: #c084fc;
+      --danger: #f87171;
+      --ok: #34d399;
+      --mono: "Consolas", "Cascadia Mono", monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      /* Modern sans-serif stack; Segoe UI on Windows / SF on macOS look
+         almost identical to "Inter" in the reference design. */
+      font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont,
+                   system-ui, Roboto, "Helvetica Neue", Arial, sans-serif;
+      /* Radial violet/magenta glow over a dark vertical gradient mirrors
+         the Amdocs reference dashboard backdrop. */
+      background:
+        radial-gradient(900px 500px at 18% 16%, rgba(168, 85, 247, 0.32), transparent 55%),
+        radial-gradient(700px 480px at 82% 18%, rgba(217, 70, 239, 0.20), transparent 55%),
+        radial-gradient(1100px 700px at 50% 110%, rgba(126, 34, 206, 0.30), transparent 60%),
+        linear-gradient(180deg, var(--bg) 0%, var(--bg-2) 100%);
+      background-attachment: fixed;
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+    /* Amdocs "make it amazing" wordmark — fixed at the bottom-right but
+       sits BEHIND all content so it acts like a background watermark and
+       never overlaps the result table.                                    */
+    .brand-footer {
+      position: fixed;
+      right: 1.25rem;
+      bottom: 1rem;
+      z-index: 0;
+      pointer-events: none;
+      padding: 0;
+      background: transparent;
+      box-shadow: none;
+      opacity: 0.85;
+      filter: drop-shadow(0 4px 14px rgba(216, 0, 115, 0.35));
+    }
+    .brand-footer img {
+      display: block;
+      height: 110px;
+      width: auto;
+    }
+    @media (max-width: 720px) {
+      .brand-footer img { height: 72px; }
+      .brand-footer { right: 0.5rem; bottom: 0.5rem; }
+    }
+
+    /* Compact horizontal navbar header: Amdocs logo + title on the left,
+       Airtel logo + action buttons on the right.                          */
+    header {
+      padding: 0.6rem 1.1rem;
+      border-bottom: 1px solid rgba(168, 85, 247, 0.25);
+      background: linear-gradient(180deg, var(--toolbar) 0%, var(--toolbar-2) 100%);
+      box-shadow: 0 8px 24px -16px rgba(168, 85, 247, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+      position: relative;
+    }
+    .brand-left,
+    .brand-right {
+      display: flex;
+      align-items: center;
+      gap: 0.7rem;
+    }
+    .brand-left a,
+    .brand-right a { display: inline-flex; align-items: center; }
+    .brand-icon { height: 38px; width: auto; display: block; }
+    /* Airtel logo — bare on the dark toolbar, no white pill. */
+    .brand-right a.airtel {
+      padding: 0;
+      background: transparent;
+      transition: transform 0.15s ease-in-out, filter 0.15s ease-in-out;
+      filter: drop-shadow(0 2px 4px rgba(255, 0, 0, 0.3));
+    }
+    .brand-right a.airtel:hover {
+      transform: translateY(-1px);
+      filter: drop-shadow(0 4px 8px rgba(255, 0, 0, 0.45));
+    }
+    .brand-right a.airtel img { height: 56px; width: auto; display: block; }
+
+    /* Dashboard title — Amdocs orange→magenta gradient, normal weight. */
+    header h1 {
+      margin: 0;
+      font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont,
+                   system-ui, Roboto, sans-serif;
+      font-size: clamp(1.05rem, 1.6vw, 1.4rem);
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      background: linear-gradient(90deg, #F39B2D 0%, #ED1C66 55%, #D80073 100%);
+      -webkit-background-clip: text;
+              background-clip: text;
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      white-space: nowrap;
+      line-height: 1.1;
+    }
+
+    /* Add/Modify + Remove now sit inline, after the Airtel logo. */
+    .header-actions {
+      display: flex;
+      gap: 0.4rem;
+    }
+
+    @media (max-width: 720px) {
+      header { gap: 0.5rem; }
+      .brand-icon { height: 30px; }
+      .brand-right a.airtel img { height: 42px; }
+      header h1 { font-size: 1rem; }
+    }
+    main {
+      padding: 1rem;
+      max-width: none;
+      margin: 0;
+      position: relative;
+      z-index: 1;
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr);
+      gap: 1rem;
+      align-items: start;
+    }
+    .result-col { min-width: 0; }
+    .button-col {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+      position: sticky;
+      top: 0.75rem;
+      max-height: calc(100vh - 1.5rem);
+      overflow-y: auto;
+      padding: 0.75rem;
+      background: linear-gradient(180deg, rgba(28, 18, 53, 0.85) 0%, rgba(42, 23, 80, 0.75) 100%);
+      border: 1px solid rgba(168, 85, 247, 0.28);
+      border-radius: 10px;
+      box-shadow: 0 8px 28px -16px rgba(168, 85, 247, 0.45);
+      backdrop-filter: blur(6px);
+    }
+    .button-col .as-of {
+      margin: 0 0 0.5rem;
+      padding: 0.4rem 0.55rem;
+      border-radius: 6px;
+      background: rgba(168, 85, 247, 0.12);
+      border: 1px solid rgba(168, 85, 247, 0.35);
+      font-size: 0.72rem;
+      line-height: 1.25;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      gap: 0.05rem;
+    }
+    .button-col .as-of .as-of-label {
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      font-weight: 700;
+      font-size: 0.65rem;
+      color: var(--accent-hover);
+    }
+    .button-col .as-of strong {
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+    .button-col h2 {
+      margin: 0 0 0.35rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    button.sanity {
+      appearance: none;
+      border: 1px solid rgba(168, 85, 247, 0.25);
+      border-radius: 6px;
+      padding: 0.45rem 0.7rem;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      background: rgba(168, 85, 247, 0.08);
+      color: var(--text);
+      text-align: left;
+      transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+      width: 100%;
+    }
+    button.sanity:hover:not(:disabled) {
+      background: rgba(168, 85, 247, 0.22);
+      border-color: var(--accent);
+      color: #fff;
+      box-shadow: 0 0 0 2px rgba(168, 85, 247, 0.25);
+    }
+    button.sanity.active {
+      background: linear-gradient(135deg, #a855f7 0%, #d946ef 100%);
+      border-color: var(--accent);
+      color: #fff;
+      box-shadow: 0 0 0 2px rgba(217, 70, 239, 0.35);
+    }
+    button.sanity:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    /* Row that holds the process button. Kept as flex so future per-row
+       widgets are easy to add. */
+    .proc-row { display: flex; align-items: stretch; }
+    .proc-row > button.sanity { flex: 1; }
+
+    /* Header action buttons (Add/Modify + Remove). */
+    button.add-process,
+    button.remove-process {
+      appearance: none;
+      border: 1px dashed var(--border);
+      background: transparent;
+      color: var(--muted);
+      padding: 0.35rem 0.7rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-align: center;
+      white-space: nowrap;
+      line-height: 1.1;
+    }
+    button.add-process:hover { color: var(--accent); border-color: var(--accent); }
+    button.remove-process:hover { color: #fca5a5; border-color: #fca5a5; }
+
+    /* Modal overlay used by the Add-process form */
+    .modal-backdrop {
+      position: fixed; inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+    }
+    .modal-backdrop.show { display: flex; }
+    .modal-card {
+      background: #fff;
+      color: #111827;
+      width: min(560px, 92vw);
+      max-height: 92vh;
+      overflow: auto;
+      border-radius: 10px;
+      padding: 1.25rem 1.25rem 1rem;
+      box-shadow: 0 25px 50px rgba(0,0,0,0.35);
+    }
+    .modal-card h3 { margin: 0 0 0.5rem; font-size: 1.1rem; }
+    .modal-card label { display: block; font-size: 0.8rem; font-weight: 600; margin: 0.6rem 0 0.2rem; color: #374151; }
+    .modal-card input,
+    .modal-card textarea,
+    .modal-card select {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 0.4rem 0.55rem;
+      font-size: 0.85rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-family: var(--mono);
+      background: #f8fafc;
+      color: #111827;
+    }
+    .modal-card textarea { min-height: 110px; resize: vertical; }
+    .modal-card .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+    .modal-card .actions {
+      display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem;
+    }
+    .modal-card .actions button {
+      appearance: none;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.45rem 0.9rem;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .modal-card .actions .primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .modal-card .actions .primary:disabled { opacity: 0.6; cursor: not-allowed; }
+    .modal-card .error {
+      color: #b91c1c;
+      font-size: 0.8rem;
+      margin-top: 0.5rem;
+      min-height: 1em;
+    }
+    .modal-card .hint { color: #6b7280; font-size: 0.72rem; margin-top: 0.2rem; }
+    /* ---- Threshold rules table ---- */
+    .threshold-head,
+    .threshold-row {
+      display: grid;
+      grid-template-columns: 1.1fr 0.55fr 0.75fr minmax(180px, 1.6fr) 36px;
+      gap: 0.3rem;
+      align-items: center;
+    }
+    .threshold-head {
+      margin-top: 0.4rem;
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: #6b7280;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .threshold-row { margin-top: 0.3rem; }
+    /* Swatch palette in place of the native colour picker. The hidden input
+       keeps the chosen hex value so collectThresholdRules() still works. */
+    .th-color-picker {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 3px;
+    }
+    .th-color-picker .swatch {
+      width: 20px;
+      height: 20px;
+      border-radius: 4px;
+      border: 1px solid #d1d5db;
+      padding: 0;
+      cursor: pointer;
+      box-sizing: border-box;
+      transition: transform 0.08s ease-in-out;
+    }
+    .th-color-picker .swatch:hover { transform: scale(1.1); }
+    .th-color-picker .swatch.selected {
+      outline: 2px solid #1e40af;
+      outline-offset: 1px;
+      border-color: #1e40af;
+    }
+    .th-color-picker .swatch-custom {
+      font-size: 0.85rem;
+      line-height: 1;
+      color: #6b7280;
+      background: #f9fafb;
+    }
+    .th-color-picker .swatch-custom:hover { color: #111827; background: #f3f4f6; }
+    .th-color-picker input.th-color-native {
+      width: 0;
+      height: 0;
+      padding: 0;
+      border: 0;
+      visibility: hidden;
+      position: absolute;
+    }
+    .threshold-row button.th-del {
+      height: 32px;
+      width: 32px;
+      padding: 0;
+      border: 1px solid #fecaca;
+      background: #fef2f2;
+      color: #b91c1c;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      line-height: 1;
+    }
+    .threshold-row button.th-del:hover { background: #fee2e2; }
+    button.add-threshold-btn {
+      margin-top: 0.5rem;
+      appearance: none;
+      border: 1px dashed #cbd5e1;
+      background: transparent;
+      color: #475569;
+      padding: 0.35rem 0.7rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    button.add-threshold-btn:hover { color: var(--accent); border-color: var(--accent); }
+    .th-status {
+      margin-top: 0.4rem;
+      font-size: 0.78rem;
+      color: #2563eb;
+      font-style: italic;
+    }
+    .th-status.empty { color: #6b7280; }
+    .result-wrap {
+      border: 1px solid #000;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #f5f7fb;
+      color: #1f2937;
+      width: fit-content;
+      max-width: 100%;
+    }
+    /* Inner gutter around the title / table / charts inside the result panel. */
+    #result-body {
+      padding: 0.5rem 1rem 0.75rem;
+    }
+    .result-placeholder {
+      padding: 2.5rem 1.25rem;
+      color: var(--muted);
+      text-align: center;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      background: var(--panel);
+      width: fit-content;
+      max-width: 100%;
+    }
+    @media (max-width: 900px) {
+      main { grid-template-columns: 1fr; }
+      .button-col { position: static; max-height: none; }
+    }
+    .result-head {
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid #d1d5db;
+      background: #e5e7eb;
+      color: #1f2937;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+    .result-head strong { font-family: var(--mono); font-size: 0.9rem; color: #111827; }
+    .badge {
+      font-size: 0.75rem;
+      padding: 0.2rem 0.5rem;
+      border-radius: 6px;
+      font-weight: 600;
+    }
+    .badge.ok { background: rgba(52, 211, 153, 0.2); color: var(--ok); }
+    .badge.err { background: rgba(248, 113, 113, 0.2); color: var(--danger); }
+    .report-title {
+      padding: 0.6rem 0.75rem;
+      font-weight: 700;
+      font-size: 0.95rem;
+      text-align: center;
+      color: #c1121f;
+      background: #fff;
+      border-bottom: 1px solid #000;
+      white-space: pre-line;
+      line-height: 1.25;
+    }
+    .table-scroll {
+      overflow-x: auto;
+      background: #b7f0a8;
+      width: fit-content;
+      max-width: 100%;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    table {
+      width: auto;
+      table-layout: auto;
+      border-collapse: collapse;
+      font-size: 0.7rem;
+      font-family: var(--mono);
+      background: #b7f0a8;
+      color: #111827;
+      border: 1px solid #000;
+    }
+    th, td {
+      text-align: center;
+      padding: 0.1rem 0.45rem;
+      line-height: 1.15;
+      border: 1px solid #000;
+      white-space: nowrap;
+      background: #b7f0a8;
+    }
+    th {
+      background: #e6d3a3;
+      color: #c1121f;
+      font-weight: 700;
+      font-size: 0.75rem;
+    }
+    /* First column (CUNAME / SERVER) left-aligned and bold, sized to content. */
+    th:first-child, td:first-child {
+      text-align: left;
+      padding-left: 0.5rem;
+      font-weight: 700;
+      color: #111827;
+    }
+    /* Status-like text cells (e.g. "THS is Running Fine") */
+    td.status-ok { color: #0b3d8f; font-weight: 700; }
+    td.status-warn { color: #9a3412; font-weight: 700; }
+    td.status-err { color: #7f1d1d; font-weight: 700; }
+    /* Non-zero hourly / total cells get a warm cream (image style). */
+    td.num-nonzero { background: #f6e2b5; }
+    /* Zero cells stay on the green base. */
+    td.num-zero { background: #b7f0a8; }
+    /* Total row: sky-blue across the ENTIRE row — beats every variant class. */
+    tbody tr.total-row td,
+    tbody tr.total-row td.hour-warm,
+    tbody tr.total-row td.col-warm,
+    tbody tr.total-row td.num-zero,
+    tbody tr.total-row td.num-nonzero,
+    tbody tr.total-row td.cnt-green,
+    tbody tr.total-row td.cnt-orange,
+    tbody tr.total-row td.cnt-darkorange,
+    tbody tr.total-row td.cnt-red,
+    tbody tr.total-row td.elap-green,
+    tbody tr.total-row td.elap-orange,
+    tbody tr.total-row td.elap-red,
+    tbody tr.total-row td.treat-green,
+    tbody tr.total-row td.cell-alert,
+    tbody tr.total-row td.status-ok,
+    tbody tr.total-row td.status-warn,
+    tbody tr.total-row td.status-err,
+    tbody tr.total-row td:first-child {
+      background: #87ceeb !important;
+      color: #111827 !important;
+      font-weight: 700;
+    }
+    .err-box {
+      padding: 1rem;
+      color: var(--danger);
+      font-family: var(--mono);
+      font-size: 0.85rem;
+      white-space: pre-wrap;
+    }
+    .empty { padding: 1rem; color: #4b5563; }
+    /* Layout when a process also renders charts. */
+    .result-split {
+      display: grid;
+      grid-template-columns: auto 760px;
+      gap: 0.75rem;
+      align-items: start;
+    }
+    @media (max-width: 1300px) {
+      .result-split { grid-template-columns: 1fr; }
+      .chart-col { width: auto; }
+    }
+    .chart-col {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      padding: 0.35rem;
+      background: #f5f7fb;
+      width: 760px;
+      max-width: 100%;
+    }
+    .chart-box {
+      background: #fff;
+      border: 1px solid #000;
+      border-radius: 6px;
+      padding: 0.25rem 0.5rem 0.5rem;
+    }
+    .chart-box h4 {
+      margin: 0 0 0.2rem;
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-align: center;
+      color: #111827;
+    }
+    .chart-box canvas {
+      width: 100% !important;
+      height: 360px !important;
+    }
+    /* Threshold colouring for problem columns (PENDENCY / FAIL / SOL_FAIL / CNT). */
+    td.cnt { font-weight: 700; text-align: center; }
+    td.cnt-green      { background: #b7f0a8 !important; color: #0b3d0b; }
+    td.cnt-orange     { background: #fed7aa !important; color: #9a3412; }
+    td.cnt-darkorange { background: #fdba74 !important; color: #7c2d12; }
+    td.cnt-red        { background: #f8a5a5 !important; color: #7f1d1d; }
+    /* Alert cell (e.g. "No Account came") — red background, white bold text. */
+    td.cell-alert {
+      background: #e63946 !important;
+      color: #fff !important;
+      font-weight: 700;
+    }
+    /* ===== "alert" variant (e.g. RECON UTILITY) ===== */
+    .variant-alert .report-title {
+      color: #c1121f;
+      background: #fff;
+      border-bottom: 2px solid #c1121f;
+      font-size: 1.05rem;
+    }
+    .variant-alert table,
+    .variant-alert th,
+    .variant-alert td {
+      border-color: #c1121f !important;
+    }
+    .variant-alert th {
+      background: #ff4d5e !important;
+      color: #111827 !important;
+      font-weight: 700;
+      font-size: 0.78rem;
+    }
+    .variant-alert td:first-child {
+      background: #ffffff !important;
+      color: #111827;
+      font-weight: 700;
+      text-align: center;
+      padding: 0.15rem 0.6rem;
+    }
+    .variant-alert td.num-zero {
+      background: #63d471 !important;
+      color: #0b3d0b !important;
+      font-weight: 700;
+    }
+    .variant-alert td.num-nonzero {
+      background: #fbd8a8 !important;
+      color: #5c2d12 !important;
+      font-weight: 700;
+    }
+    .variant-alert .table-scroll { background: #fff; }
+    /* ===== "ths" variant (THS CORE) ===== */
+    .variant-ths th:first-child,
+    .variant-ths td:first-child {
+      background: #fff6ea !important;
+    }
+    /* ===== "bip" variant (BIP BE BATCH) =====
+       Colors + thresholds mirror the reference matplotlib job:
+         if 400 < Elap_TIME < 599 -> #EEE8AA  (cream / PaleGoldenrod)
+         elif Elap_TIME > 600     -> #FF6347  (tomato red)
+         else                     -> #90EE90  (light green)
+       and every cell is bold (set_text_props(weight='bold')). */
+    .variant-bip td.col-warm {
+      background: #fff6ea !important;
+      color: #111827;
+      font-weight: 700;
+    }
+    .variant-bip tbody td {
+      font-weight: 700;
+    }
+    .variant-bip td.elap-green {
+      background: #90EE90 !important;
+      color: #064e14 !important;
+      font-weight: 700;
+    }
+    .variant-bip td.elap-orange {
+      background: #EEE8AA !important;
+      color: #6b4e00 !important;
+      font-weight: 700;
+    }
+    .variant-bip td.elap-red {
+      background: #FF6347 !important;
+      color: #fff !important;
+      font-weight: 700;
+    }
+    /* ===== "treat" variant (TREAT) =====
+         header row        = #EA3C53  (red/pink, black bold text)
+         every data cell   = #fff6ea  (warm white)
+         End_time (filled) = #90EE90  (light green)
+         End_time (empty)  = #e63946  (red, white bold "No Account came")
+         all body text is bold                                             */
+    .variant-treat th {
+      background: #EA3C53 !important;
+      color: #111827 !important;
+      font-weight: 700;
+    }
+    .variant-treat tbody td {
+      font-weight: 700;
+    }
+    .variant-treat td.col-warm {
+      background: #fff6ea !important;
+      color: #111827 !important;
+      font-weight: 700;
+    }
+    /* Light-green "timestamp present" cell. Used by TREAT (End_time), CURE
+       (CURE_DT), QUEUE (QUEUE_DT), etc. The paired red cell-alert below wins
+       when the value is NULL. */
+    td.treat-green {
+      background: #90EE90 !important;
+      color: #111827 !important;
+      font-weight: 700;
+      text-align: center;
+    }
+    /* Keep the red alert cell winning over .variant-treat td.treat-green. */
+    .variant-treat td.cell-alert {
+      background: #e63946 !important;
+      color: #fff !important;
+      font-weight: 700;
+      text-align: center;
+    }
+    /* Hourly H00..H23 cells — warm-white for every process (SMS, Payment
+       notification, etc.). */
+    td.hour-warm {
+      background: #fff6ea !important;
+      color: #111827;
+    }
+    /* ===== "sms" variant (NON INSTANT SMS / INSTANT SMS) ===== */
+    .variant-sms td.hour-warm {
+      background: #fff6ea !important;
+      color: #111827;
+    }
+
+    /* ===== "bip-ir" variant — red header + borders, green body rows.
+       Matches the BIP BE IR / TGM-style mail snapshot.                  */
+    .variant-bip-ir .report-title {
+      color: #c1121f;
+      font-weight: 800;
+      font-size: 1.15rem;
+    }
+    .variant-bip-ir table,
+    .variant-bip-ir th,
+    .variant-bip-ir td {
+      border: 1.5px solid #c1121f !important;
+    }
+    .variant-bip-ir th {
+      background: #EA3C53 !important;
+      color: #ffffff !important;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+    .variant-bip-ir tbody td {
+      background: #b7f0a8;
+      color: #0b3d0b;
+      font-weight: 700;
+      text-align: center;
+    }
+    .variant-bip-ir tbody td:first-child {
+      background: #d4f7c5;
+    }
+
+    /* ===== "airtel" variant — Airtel-inspired bright-red theme. ===== */
+    .variant-airtel .report-title {
+      color: #ED1C24;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+    .variant-airtel table,
+    .variant-airtel th,
+    .variant-airtel td {
+      border: 1.5px solid #ED1C24 !important;
+    }
+    .variant-airtel th {
+      background: linear-gradient(180deg, #ED1C24 0%, #b8101a 100%) !important;
+      color: #ffffff !important;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      font-size: 0.82rem;
+    }
+    .variant-airtel tbody tr:nth-child(odd) td  { background: #ffffff; }
+    .variant-airtel tbody tr:nth-child(even) td { background: #ffe5e7; }
+    .variant-airtel tbody td {
+      color: #4a0307;
+      font-weight: 700;
+      text-align: center;
+    }
+    .variant-airtel tbody td:first-child {
+      background: #fff5f6;
+      color: #111827;
+      font-weight: 800;
+    }
+    .variant-airtel tbody tr:hover td { background: #fecaca; }
+
+    /* ===== "jio" variant — Reliance Jio deep-blue theme. ===== */
+    .variant-jio .report-title {
+      color: #002663;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+    .variant-jio table,
+    .variant-jio th,
+    .variant-jio td {
+      border: 1.5px solid #002663 !important;
+    }
+    .variant-jio th {
+      background: linear-gradient(180deg, #003580 0%, #002663 100%) !important;
+      color: #ffffff !important;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-size: 0.82rem;
+      border-bottom: 3px solid #ED1C24 !important;
+    }
+    .variant-jio tbody tr:nth-child(odd) td  { background: #ffffff; }
+    .variant-jio tbody tr:nth-child(even) td { background: #e0eaff; }
+    .variant-jio tbody td {
+      color: #0b1f4a;
+      font-weight: 700;
+      text-align: center;
+    }
+    .variant-jio tbody td:first-child {
+      background: #f3f7ff;
+      color: #111827;
+      font-weight: 800;
+    }
+    .variant-jio tbody tr:hover td { background: #bfd1ff; }
+
+    /* ===== "vi" variant — Vi (Vodafone Idea) red + gold theme. ===== */
+    .variant-vi .report-title {
+      color: #E60000;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+    .variant-vi table,
+    .variant-vi th,
+    .variant-vi td {
+      border: 1.5px solid #E60000 !important;
+    }
+    .variant-vi th {
+      background: linear-gradient(180deg, #E60000 0%, #990000 100%) !important;
+      color: #FFB81C !important;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-size: 0.82rem;
+      text-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+    }
+    .variant-vi tbody tr:nth-child(odd) td  { background: #fff8e1; }
+    .variant-vi tbody tr:nth-child(even) td { background: #ffe9c8; }
+    .variant-vi tbody td {
+      color: #3d0a0a;
+      font-weight: 700;
+      text-align: center;
+    }
+    .variant-vi tbody td:first-child {
+      background: #fff3c4;
+      color: #111827;
+      font-weight: 800;
+    }
+    .variant-vi tbody tr:hover td { background: #ffd56b; }
+
+    /* ===== "ocean" variant — calming ocean blue gradient. ===== */
+    .variant-ocean .report-title {
+      color: #0c4a6e;
+      font-weight: 800;
+    }
+    .variant-ocean table,
+    .variant-ocean th,
+    .variant-ocean td {
+      border: 1.5px solid #0c4a6e !important;
+    }
+    .variant-ocean th {
+      background: linear-gradient(180deg, #0ea5e9 0%, #0369a1 100%) !important;
+      color: #ffffff !important;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-size: 0.82rem;
+    }
+    .variant-ocean tbody tr:nth-child(odd) td  { background: #f0f9ff; }
+    .variant-ocean tbody tr:nth-child(even) td { background: #e0f2fe; }
+    .variant-ocean tbody td {
+      color: #0c4a6e;
+      font-weight: 700;
+      text-align: center;
+    }
+    .variant-ocean tbody td:first-child {
+      background: #bae6fd;
+      color: #082f49;
+      font-weight: 800;
+    }
+    .variant-ocean tbody tr:hover td { background: #7dd3fc; }
+
+    /* ===== "sunset" variant — warm orange-to-red sunset gradient. ===== */
+    .variant-sunset .report-title {
+      color: #9a3412;
+      font-weight: 800;
+    }
+    .variant-sunset table,
+    .variant-sunset th,
+    .variant-sunset td {
+      border: 1.5px solid #c2410c !important;
+    }
+    .variant-sunset th {
+      background: linear-gradient(135deg, #fb923c 0%, #ef4444 100%) !important;
+      color: #ffffff !important;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-size: 0.82rem;
+      text-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+    }
+    .variant-sunset tbody tr:nth-child(odd) td  { background: #fff7ed; }
+    .variant-sunset tbody tr:nth-child(even) td { background: #ffedd5; }
+    .variant-sunset tbody td {
+      color: #7c2d12;
+      font-weight: 700;
+      text-align: center;
+    }
+    .variant-sunset tbody td:first-child {
+      background: #fed7aa;
+      color: #1c0e07;
+      font-weight: 800;
+    }
+    .variant-sunset tbody tr:hover td { background: #fdba74; }
+
+    /* ===== "forest" variant — emerald-green forest theme. ===== */
+    .variant-forest .report-title {
+      color: #065f46;
+      font-weight: 800;
+    }
+    .variant-forest table,
+    .variant-forest th,
+    .variant-forest td {
+      border: 1.5px solid #065f46 !important;
+    }
+    .variant-forest th {
+      background: linear-gradient(180deg, #059669 0%, #065f46 100%) !important;
+      color: #ecfdf5 !important;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-size: 0.82rem;
+    }
+    .variant-forest tbody tr:nth-child(odd) td  { background: #f0fdf4; }
+    .variant-forest tbody tr:nth-child(even) td { background: #dcfce7; }
+    .variant-forest tbody td {
+      color: #064e3b;
+      font-weight: 700;
+      text-align: center;
+    }
+    .variant-forest tbody td:first-child {
+      background: #bbf7d0;
+      color: #022c22;
+      font-weight: 800;
+    }
+    .variant-forest tbody tr:hover td { background: #86efac; }
+
+    /* ===== "gold" variant — luxury black + gold. ===== */
+    .variant-gold .report-title {
+      color: #d4af37;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-shadow: 0 1px 0 rgba(0, 0, 0, 0.25);
+    }
+    .variant-gold table,
+    .variant-gold th,
+    .variant-gold td {
+      border: 1.5px solid #d4af37 !important;
+    }
+    .variant-gold th {
+      background: linear-gradient(180deg, #1a1a1a 0%, #000000 100%) !important;
+      color: #d4af37 !important;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-size: 0.82rem;
+    }
+    .variant-gold tbody tr:nth-child(odd) td  { background: #1c1c1c; }
+    .variant-gold tbody tr:nth-child(even) td { background: #2a2a2a; }
+    .variant-gold tbody td {
+      color: #f5deb3;
+      font-weight: 700;
+      text-align: center;
+    }
+    .variant-gold tbody td:first-child {
+      background: #000000;
+      color: #d4af37;
+      font-weight: 800;
+    }
+    .variant-gold tbody tr:hover td { background: #3d3d3d; }
+    .variant-gold .table-scroll { background: #0d0d0d; }
+
+    /* ===== "midnight" variant — dark navy with neon-cyan accents. ===== */
+    .variant-midnight .report-title {
+      color: #06b6d4;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-shadow: 0 0 6px rgba(6, 182, 212, 0.5);
+    }
+    .variant-midnight table,
+    .variant-midnight th,
+    .variant-midnight td {
+      border: 1px solid #06b6d4 !important;
+    }
+    .variant-midnight th {
+      background: linear-gradient(180deg, #0f172a 0%, #020617 100%) !important;
+      color: #06b6d4 !important;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-size: 0.82rem;
+      border-bottom: 2px solid #06b6d4 !important;
+    }
+    .variant-midnight tbody tr:nth-child(odd) td  { background: #0f172a; }
+    .variant-midnight tbody tr:nth-child(even) td { background: #1e293b; }
+    .variant-midnight tbody td {
+      color: #cbd5e1;
+      font-weight: 600;
+      text-align: center;
+    }
+    .variant-midnight tbody td:first-child {
+      background: #020617;
+      color: #06b6d4;
+      font-weight: 800;
+    }
+    .variant-midnight tbody tr:hover td { background: #334155; }
+    .variant-midnight .table-scroll { background: #020617; }
+
+    /* ===== "royal" variant — regal purple + gold. ===== */
+    .variant-royal .report-title {
+      color: #581c87;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+    }
+    .variant-royal table,
+    .variant-royal th,
+    .variant-royal td {
+      border: 1.5px solid #581c87 !important;
+    }
+    .variant-royal th {
+      background: linear-gradient(180deg, #7e22ce 0%, #581c87 100%) !important;
+      color: #fde68a !important;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      font-size: 0.82rem;
+    }
+    .variant-royal tbody tr:nth-child(odd) td  { background: #faf5ff; }
+    .variant-royal tbody tr:nth-child(even) td { background: #f3e8ff; }
+    .variant-royal tbody td {
+      color: #3b0764;
+      font-weight: 700;
+      text-align: center;
+    }
+    .variant-royal tbody td:first-child {
+      background: #e9d5ff;
+      color: #1a1a1a;
+      font-weight: 800;
+    }
+    .variant-royal tbody tr:hover td { background: #d8b4fe; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand-left">
+      <a href="https://www.amdocs.com" target="_blank" rel="noopener" title="Amdocs">
+        <img src="/static/amdocs-logo.png" alt="Amdocs" class="brand-icon">
+      </a>
+      <h1>DNC Process Sanity Dashboard</h1>
+    </div>
+    <div class="brand-right">
+      <a class="airtel" href="https://www.airtel.in" target="_blank" rel="noopener" title="Airtel">
+        <img src="/static/airtel-logo.png" alt="Airtel">
+      </a>
+      <div class="header-actions">
+        <button type="button" class="add-process" id="add-process-btn">+ Add / Modify</button>
+        <button type="button" class="remove-process" id="remove-process-btn">🗑 Remove</button>
+      </div>
+    </div>
+    <span id="current-process-line" hidden>
+      <strong id="current-process"></strong>
+    </span>
+  </header>
+  <main>
+    <aside class="button-col" id="cards">
+      <div class="as-of" title="Dashboard data as of">
+        <span class="as-of-label">As of</span>
+        <strong>{{ dashboard_as_of }}</strong>
+      </div>
+      <h2>Processes</h2>
+      <div id="proc-list">
+      {% for p in processes %}
+      <div class="proc-row" data-process="{{ p.id }}">
+        <button
+          type="button"
+          class="sanity"
+          data-process="{{ p.id }}"
+          title="{{ p.description }}"
+        >{{ p.label }}</button>
+      </div>
+      {% endfor %}
+      </div>
+    </aside>
+
+    <section class="result-col">
+      <div class="result-placeholder" id="result-placeholder">
+        Select a process on the left to run its sanity check.
+      </div>
+      <div class="result-wrap" id="result" hidden>
+        <div class="result-head">
+          <strong id="result-title">—</strong>
+          <span class="badge" id="result-badge"></span>
+        </div>
+        <div id="result-body"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Add / Modify process modal -->
+  <div class="modal-backdrop" id="add-modal" role="dialog" aria-modal="true" aria-labelledby="add-modal-title">
+    <div class="modal-card">
+      <h3 id="add-modal-title">Add / Modify process</h3>
+      <form id="add-process-form" autocomplete="off">
+        <label for="ap-target">Process to edit</label>
+        <select id="ap-target" name="target">
+          <option value="">— Add new —</option>
+        </select>
+        <div class="hint">Pick an existing process to modify, or keep "Add new" to create one.</div>
+
+        <label for="ap-id">Process ID</label>
+        <input id="ap-id" name="process_id" placeholder="MY_NEW_PROCESS" required
+               pattern="[A-Za-z][A-Za-z0-9_]*" maxlength="64">
+        <div class="hint">Uppercase letters, digits and underscore only. Read-only when modifying.</div>
+
+        <label for="ap-label">Label</label>
+        <input id="ap-label" name="label" placeholder="My new process" required maxlength="80">
+
+        <label for="ap-desc">Description (optional)</label>
+        <input id="ap-desc" name="description" placeholder="What this sanity check does" maxlength="200">
+
+        <div class="row">
+          <div>
+            <label for="ap-variant">Variant</label>
+            <select id="ap-variant" name="variant">
+              <option value="">(default)</option>
+              <optgroup label="Built-in process styles">
+                <option value="alert">alert — RECON, red header + alert cells</option>
+                <option value="sms">sms — hourly columns with totals row</option>
+                <option value="treat">treat — TREAT, red header + warm-white body</option>
+                <option value="bip">bip — BIP BE BATCH, tiered ELAP_TIME</option>
+                <option value="bip-ir">bip-ir — BIP BE IR, red header + green rows</option>
+                <option value="ths">ths — THS CORE, status text colouring</option>
+              </optgroup>
+              <optgroup label="Fancy themes">
+                <option value="airtel">airtel — bright red Airtel theme</option>
+                <option value="jio">jio — Reliance Jio deep blue</option>
+                <option value="vi">vi — Vi (Vodafone Idea) red + gold</option>
+                <option value="ocean">ocean — calming sky-blue gradient</option>
+                <option value="sunset">sunset — warm orange &amp; red</option>
+                <option value="forest">forest — emerald-green tones</option>
+                <option value="gold">gold — luxury black + gold</option>
+                <option value="midnight">midnight — dark navy + neon cyan</option>
+                <option value="royal">royal — regal purple + gold</option>
+              </optgroup>
+            </select>
+          </div>
+          <div>
+            <label for="ap-title">Title template (optional)</label>
+            <input id="ap-title" name="title_template"
+                   placeholder="FX6.0 MY PROCESS {datetime}">
+          </div>
+        </div>
+        <div class="hint">Placeholders: <code>{datetime}</code> <code>{date}</code> <code>{yesterday}</code> <code>{time}</code></div>
+
+        <label for="ap-sql">SQL</label>
+        <textarea id="ap-sql" name="sql" placeholder="select CUNAME, count(*) CNT from some_table@DBLINK group by CUNAME order by 1" required></textarea>
+        <div class="hint">Must return rows with a CUNAME or SERVER column for best styling.</div>
+
+        <label>Cell thresholds (optional)</label>
+        <div id="threshold-rows"></div>
+        <datalist id="th-col-options"></datalist>
+        <div id="threshold-status" class="th-status"></div>
+        <button type="button" id="ap-add-threshold" class="add-threshold-btn">+ Add threshold rule</button>
+
+        <div class="error" id="ap-error"></div>
+        <div class="actions">
+          <button type="button" id="ap-cancel">Cancel</button>
+          <button type="submit" class="primary" id="ap-save">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Remove process modal -->
+  <div class="modal-backdrop" id="remove-modal" role="dialog" aria-modal="true" aria-labelledby="remove-modal-title">
+    <div class="modal-card">
+      <h3 id="remove-modal-title">Remove a process</h3>
+      <form id="remove-process-form" autocomplete="off">
+        <label for="rp-target">Process to remove</label>
+        <select id="rp-target" name="target" required>
+          <option value="">— Select a process —</option>
+        </select>
+        <div class="hint">
+          The selected entry will be deleted from <code>queries.json</code>.
+          A backup is kept as <code>queries.json.bak</code> on the server, so
+          accidental removals can be restored from the shell.
+        </div>
+        <div class="error" id="rp-error"></div>
+        <div class="actions">
+          <button type="button" id="rp-cancel">Cancel</button>
+          <button type="submit" class="primary" id="rp-delete" style="background:#dc2626;border-color:#dc2626;">Delete</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const resultEl = document.getElementById("result");
+    const resultPlaceholder = document.getElementById("result-placeholder");
+    const resultTitle = document.getElementById("result-title");
+    const resultBadge = document.getElementById("result-badge");
+    const resultBody = document.getElementById("result-body");
+
+    // Preferred left-to-right column order across all processes.
+    const COL_PRIORITY = [
+      "CUNAME", "SERVER",
+      "MIN_DATE", "MAX_DATE",
+      "Start_time", "End_time",
+      "COUNT_ACT", "COUNT", "Elap_TIME", "ELAP_TIME", "Elp_TIME",
+      "RECON_COUNT",
+      "TOTAL_CLEAR",
+      "H00","H01","H02","H03","H04","H05","H06",
+      "H07","H08","H09","H10","H11","H12","H13",
+      "H14","H15","H16","H17","H18","H19","H20",
+      "H21","H22","H23",
+      "THS", "THSU", "TBS", "THR",
+      "THS_STATUS", "THSU_STATUS", "TBS_STATUS", "THR_STATUS",
+      "PENDING", "PENDENCY", "FAIL", "FAILED", "SOL_FAIL", "CNT",
+    ];
+
+    function orderedCols(sample) {
+      // Compare case-insensitively because Oracle returns UPPERCASE keys for
+      // unquoted aliases (e.g. `as End_time` comes back as END_TIME).
+      const keyByUpper = {};
+      Object.keys(sample).forEach(function (k) {
+        keyByUpper[k.toUpperCase()] = k;
+      });
+      const used = new Set();
+      const ordered = [];
+      COL_PRIORITY.forEach(function (c) {
+        const key = keyByUpper[c.toUpperCase()];
+        if (key && !used.has(key)) {
+          ordered.push(key);
+          used.add(key);
+        }
+      });
+      Object.keys(sample).forEach(function (c) {
+        if (!used.has(c)) ordered.push(c);
+      });
+      return ordered;
+    }
+
+    // Column-name matching is done case-insensitively via toUpperCase() so
+    // mixed-case aliases in queries.json still match Oracle's uppercase keys.
+    const TIERED_COLS = new Set(["PENDENCY", "FAIL", "SOL_FAIL", "CNT"]);
+    const DATE_COLS = new Set([
+      "MIN_DATE", "MAX_DATE", "START_TIME", "END_TIME",
+    ]);
+    const NUMERIC_COLS = new Set([
+      "COUNT_ACT", "COUNT", "ELAP_TIME", "ELP_TIME", "TOTAL_CLEAR",
+      "RECON_COUNT",
+    ]);
+
+    function isHourCol(col) {
+      return /^H\d{2}$/.test(col);
+    }
+
+    function isNumericCol(col) {
+      const c = String(col).toUpperCase();
+      if (DATE_COLS.has(c)) return false;
+      return TIERED_COLS.has(c) || NUMERIC_COLS.has(c) || isHourCol(c);
+    }
+
+    // Detects cell text that should be shown as a red alert (e.g. "No Account came").
+    function isAlertText(raw) {
+      return /no\s+account\s+came/i.test(raw);
+    }
+
+    function cntClass(n) {
+      if (!Number.isFinite(n) || n <= 0) return "cnt cnt-green";
+      if (n <= 9) return "cnt cnt-orange";
+      if (n <= 29) return "cnt cnt-darkorange";
+      return "cnt cnt-red";
+    }
+
+    function statusClass(textLower) {
+      if (/running fine|\bok\b|success|healthy|up\b/i.test(textLower)) {
+        return "status-ok";
+      }
+      if (/warn|pending|slow/i.test(textLower)) return "status-warn";
+      if (/error|fail|down|stopped|not running/i.test(textLower)) {
+        return "status-err";
+      }
+      return "";
+    }
+
+    // Matches the matplotlib job's thresholds exactly:
+    //   <= 400       -> light green
+    //   400 .. <= 599 -> cream / pale goldenrod
+    //   >= 600       -> tomato red
+    // (599 < x < 600 is a no-op gap that also matches the reference script.)
+    function bipElapClass(n) {
+      if (!Number.isFinite(n)) return "";
+      if (n <= 400) return "elap-green";
+      if (n <= 599) return "elap-orange";
+      return "elap-red";
+    }
+
+    // ----- User-defined cell thresholds (from queries.json -> API) -----
+    // Populated on every successful sanity response in runSanity().
+    var currentThresholds = [];
+
+    // Build a JS regex from a SQL-style LIKE pattern. Only '%' is treated as
+    // a wildcard (zero-or-more chars); '_' stays a literal underscore so
+    // patterns like "%z_a%" match a real underscore in the data.
+    function likeToRegex(pattern) {
+      const escaped = String(pattern).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return new RegExp("^" + escaped.replace(/%/g, ".*") + "$", "i");
+    }
+
+    // ---- Date threshold helpers ----------------------------------------
+    // Accepts: "sysdate", "today", "now", "sysdate+15", "today-30", etc.
+    // (case-insensitive, whitespace tolerant). Returns a Date object at
+    // 00:00 local time on (today + offset days), or null if the string
+    // is not a recognised date expression.
+    const _MONTHS_3 = {
+      jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5,
+      jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11,
+    };
+    function parseDateExpression(expr) {
+      if (expr == null) return null;
+      const s = String(expr).trim().toLowerCase().replace(/\s+/g, "");
+      const m = s.match(/^(sysdate|today|now)(?:([+-])(\d+))?$/);
+      if (!m) return null;
+      const sign = m[2] === "-" ? -1 : 1;
+      const offset = m[3] ? sign * parseInt(m[3], 10) : 0;
+      const d = new Date();
+      // "now" keeps the current time; "sysdate"/"today" snap to midnight
+      // so day-level comparisons feel intuitive.
+      if (m[1] !== "now") d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() + offset);
+      return d;
+    }
+    // Parse a cell value into a Date — handles ISO timestamps, Oracle's
+    // DD-MON-YYYY / DD-MON-YY (e.g. "08-APR-2026", "08-APR-26"), and
+    // optional "HH24:MI:SS". Also accepts YYYY-MM-DD.
+    function parseCellAsDate(raw) {
+      if (raw == null || raw === "") return null;
+      const s = String(raw).trim();
+      let d = new Date(s);
+      if (!isNaN(d.getTime())) return d;
+      var m = s.match(
+        /^(\d{1,2})-([A-Za-z]{3})-(\d{2,4})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/
+      );
+      if (m) {
+        const mon = _MONTHS_3[m[2].toLowerCase()];
+        if (mon !== undefined) {
+          var year = parseInt(m[3], 10);
+          if (m[3].length === 2) year += year >= 70 ? 1900 : 2000;
+          d = new Date(
+            year,
+            mon,
+            parseInt(m[1], 10),
+            parseInt(m[4] || "0", 10),
+            parseInt(m[5] || "0", 10),
+            parseInt(m[6] || "0", 10)
+          );
+          if (!isNaN(d.getTime())) return d;
+        }
+      }
+      m = s.match(
+        /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/
+      );
+      if (m) {
+        d = new Date(
+          parseInt(m[1], 10),
+          parseInt(m[2], 10) - 1,
+          parseInt(m[3], 10),
+          parseInt(m[4] || "0", 10),
+          parseInt(m[5] || "0", 10),
+          parseInt(m[6] || "0", 10)
+        );
+        if (!isNaN(d.getTime())) return d;
+      }
+      return null;
+    }
+
+    function thresholdMatch(value, op, ruleValue) {
+      // LIKE / NOT LIKE work against the string form of the cell value.
+      if (op === "like" || op === "not like") {
+        const haystack = value == null ? "" : String(value);
+        const matched = likeToRegex(ruleValue).test(haystack);
+        return op === "like" ? matched : !matched;
+      }
+      // Date expression: rule value like "sysdate-15" / "today+1" / "now"
+      // is interpreted as a calendar offset and the cell value is parsed
+      // as a date for comparison. "==" / "!=" compare calendar day only.
+      const dateTarget = parseDateExpression(ruleValue);
+      if (dateTarget) {
+        const cellDate = parseCellAsDate(value);
+        if (!cellDate) return false;
+        const sameDay =
+          cellDate.getFullYear() === dateTarget.getFullYear() &&
+          cellDate.getMonth() === dateTarget.getMonth() &&
+          cellDate.getDate() === dateTarget.getDate();
+        const a = cellDate.getTime();
+        const b = dateTarget.getTime();
+        switch (op) {
+          case "==": return sameDay;
+          case "!=": return !sameDay;
+          case "<":  return a < b;
+          case "<=": return a <= b;
+          case ">":  return a > b;
+          case ">=": return a >= b;
+        }
+        return false;
+      }
+      const nr = Number(ruleValue);
+      const ruleIsNumeric = Number.isFinite(nr) && String(ruleValue).trim() !== "";
+      if (ruleIsNumeric) {
+        const n = Number(value);
+        if (!Number.isFinite(n) || value === "" || value == null) return false;
+        switch (op) {
+          case "==": return n === nr;
+          case "!=": return n !== nr;
+          case "<":  return n < nr;
+          case "<=": return n <= nr;
+          case ">":  return n > nr;
+          case ">=": return n >= nr;
+        }
+        return false;
+      }
+      const a = String(value == null ? "" : value);
+      const b = String(ruleValue);
+      switch (op) {
+        case "==": return a === b;
+        case "!=": return a !== b;
+      }
+      return false;
+    }
+
+    function pickThresholdRule(col, value) {
+      if (!currentThresholds || !currentThresholds.length) return null;
+      const C = String(col).toUpperCase();
+      for (var i = 0; i < currentThresholds.length; i++) {
+        const r = currentThresholds[i];
+        if (!r || !r.column) continue;
+        if (String(r.column).toUpperCase() !== C) continue;
+        if (thresholdMatch(value, r.op, r.value)) return r;
+      }
+      return null;
+    }
+
+    function renderCell(col, value, variant) {
+      // Normalised column key – Oracle returns unquoted aliases in UPPERCASE
+      // ("End_time" -> "END_TIME"), so every comparison below uses UPPER.
+      const C = String(col).toUpperCase();
+      const raw = value == null ? "" : String(value);
+      const text = escapeHtml(raw);
+      if (isAlertText(raw)) {
+        return '<td class="cell-alert">' + text + "</td>";
+      }
+      // User-defined threshold rules win over variant defaults so users can
+      // override RECON/PENDING/whatever colours without editing the HTML.
+      const tRule = pickThresholdRule(col, value);
+      if (tRule) {
+        const fg = tRule.fg || "#111827";
+        return (
+          '<td style="background:' + tRule.color + ";color:" + fg +
+          ';font-weight:700;text-align:center;">' + text + "</td>"
+        );
+      }
+      // TREAT: an empty / null End_time means the daemon produced no record,
+      // so render it as a red "No Account came" alert cell (matches the
+      // matplotlib report).
+      if (variant === "treat" && C === "END_TIME") {
+        const trimmed = raw.trim();
+        if (trimmed === "" || /^null$/i.test(trimmed)) {
+          return '<td class="cell-alert">No Account came</td>';
+        }
+      }
+      // Generic "timestamp or no-run" columns (CURE.CURE_DT, QUEUE.QUEUE_DT):
+      //   null/empty -> red "No Account came"
+      //   timestamp  -> light green
+      if (C === "CURE_DT" || C === "QUEUE_DT") {
+        const trimmed = raw.trim();
+        if (trimmed === "" || /^null$/i.test(trimmed)) {
+          return '<td class="cell-alert">No Account came</td>';
+        }
+        return '<td class="treat-green">' + text + "</td>";
+      }
+      // BIP BE BATCH: warm-white for dates + COUNT_ACT, tiered colour for Elap_TIME.
+      if (variant === "bip") {
+        if (C === "MIN_DATE" || C === "MAX_DATE" || C === "COUNT_ACT") {
+          return '<td class="col-warm">' + text + "</td>";
+        }
+        if (C === "ELAP_TIME") {
+          const n = Number(value);
+          const cls = bipElapClass(n);
+          return '<td class="' + cls + '">' + text + "</td>";
+        }
+      }
+      // TREAT:
+      //   End_time has a value -> light-green cell
+      //   End_time is empty    -> red "No Account came" (handled above)
+      //   every other cell     -> warm white
+      if (variant === "treat") {
+        if (C === "END_TIME") {
+          return '<td class="treat-green">' + text + "</td>";
+        }
+        return '<td class="col-warm">' + text + "</td>";
+      }
+      // Hour columns (H00..H23) are warm-white regardless of value, for any
+      // process that shows hourly buckets (SMS, Payment notification, ...).
+      if (isHourCol(C)) {
+        return '<td class="hour-warm">' + text + "</td>";
+      }
+      // Payment-notification style thresholds:
+      //   PENDING  -> 0 green, 1..10 orange, >10 red
+      //   FAILED   -> 0 green, >=1 red
+      if (C === "PENDING") {
+        const n = Number(value);
+        var cls = "cnt cnt-green";
+        if (Number.isFinite(n) && n > 10) cls = "cnt cnt-red";
+        else if (Number.isFinite(n) && n > 0) cls = "cnt cnt-orange";
+        return '<td class="' + cls + '">' + text + "</td>";
+      }
+      if (C === "FAILED") {
+        const n = Number(value);
+        const cls = Number.isFinite(n) && n >= 1 ? "cnt cnt-red" : "cnt cnt-green";
+        return '<td class="' + cls + '">' + text + "</td>";
+      }
+      if (TIERED_COLS.has(C)) {
+        const n = Number(value);
+        return '<td class="' + cntClass(n) + '">' + text + "</td>";
+      }
+      if (isNumericCol(C)) {
+        const n = Number(value);
+        // Hour cells (H00..H23) always use the cream tone, even when 0.
+        var cls;
+        if (isHourCol(C)) {
+          cls = "num-nonzero";
+        } else {
+          cls = Number.isFinite(n) && n === 0 ? "num-zero" : "num-nonzero";
+        }
+        return '<td class="' + cls + '">' + text + "</td>";
+      }
+      const sCls = statusClass(raw);
+      if (sCls) return '<td class="' + sCls + '">' + text + "</td>";
+      return "<td>" + text + "</td>";
+    }
+
+    function renderTable(rows, title, charts, columns, variant) {
+      var cols = [];
+      // Display-label -> actual row key (Oracle returns uppercase names when
+      // aliases aren't double-quoted, so "End_time" becomes "END_TIME").
+      var dataKey = {};
+      if (rows.length) {
+        const firstRow = rows[0];
+        const upperToKey = {};
+        Object.keys(firstRow).forEach(function (k) {
+          upperToKey[k.toUpperCase()] = k;
+        });
+        const resolve = function (name) {
+          return upperToKey[String(name).toUpperCase()];
+        };
+        if (Array.isArray(columns) && columns.length) {
+          // Use explicit column list from queries.json; append any extras.
+          const seenKeys = new Set();
+          columns.forEach(function (c) {
+            const key = resolve(c);
+            if (key) {
+              cols.push(c);         // keep the user's preferred casing
+              dataKey[c] = key;     // but read from the actual key
+              seenKeys.add(key);
+            }
+          });
+          Object.keys(firstRow).forEach(function (k) {
+            if (!seenKeys.has(k)) {
+              cols.push(k);
+              dataKey[k] = k;
+            }
+          });
+        } else {
+          cols = orderedCols(firstRow);
+          cols.forEach(function (c) { dataKey[c] = c; });
+        }
+      }
+      const titleHtml = title
+        ? '<div class="report-title">' + escapeHtml(title) + "</div>"
+        : "";
+      if (!rows.length) {
+        return titleHtml + '<p class="empty">No rows returned.</p>';
+      }
+
+      // Hourly views (SMS INSTANT / NON-INSTANT, PAYMENT NOTIFICATION, ...)
+      // always show a Total row at the bottom with column-wise sums of every
+      // numeric column. Triggered by variant=="sms" or by the presence of any
+      // H00..H23 column. Skipped if the SQL already returned a Total row.
+      const hasHourCol = cols.some(function (c) { return isHourCol(c); });
+      if (variant === "sms" || hasHourCol) {
+        const hasTotal = rows.some(function (r) {
+          const v = r.CUNAME != null ? r.CUNAME : r.SERVER;
+          return String(v || "").trim().toLowerCase() === "total";
+        });
+        if (!hasTotal) {
+          const totals = {};
+          cols.forEach(function (c) {
+            const key = dataKey[c];
+            if (!key) return;
+            const CU = c.toUpperCase();
+            if (CU === "CUNAME" || CU === "SERVER") {
+              totals[key] = "Total";
+              return;
+            }
+            var sum = 0;
+            var anyNum = false;
+            rows.forEach(function (r) {
+              const n = Number(r[key]);
+              if (Number.isFinite(n)) { sum += n; anyNum = true; }
+            });
+            totals[key] = anyNum ? sum : "";
+          });
+          rows = rows.concat([totals]);
+        }
+      }
+
+      const th = cols.map((c) => "<th>" + escapeHtml(c) + "</th>").join("");
+      const tr = rows
+        .map((r) => {
+          const keyVal = r.CUNAME != null ? r.CUNAME : r.SERVER;
+          const isTotal =
+            String(keyVal || "").trim().toLowerCase() === "total";
+          const cls = isTotal ? ' class="total-row"' : "";
+          return (
+            "<tr" + cls + ">" + cols.map((c) => renderCell(c, r[dataKey[c]], variant)).join("") + "</tr>"
+          );
+        })
+        .join("");
+
+      const tableHtml =
+        '<div class="table-scroll"><table><thead><tr>' +
+        th +
+        "</tr></thead><tbody>" +
+        tr +
+        "</tbody></table></div>";
+
+      const hasCharts = Array.isArray(charts) && charts.length > 0;
+      if (!hasCharts) return titleHtml + tableHtml;
+
+      const chartBoxes = charts
+        .map(function (_c, i) {
+          return (
+            '<div class="chart-box">' +
+            '<canvas data-chart-idx="' + i + '"></canvas>' +
+            "</div>"
+          );
+        })
+        .join("");
+
+      return (
+        titleHtml +
+        '<div class="result-split">' +
+        '<div>' + tableHtml + '</div>' +
+        '<div class="chart-col">' + chartBoxes + '</div>' +
+        '</div>'
+      );
+    }
+
+    // Build synthetic day-1..day-4 trend from a single value so the chart
+    // looks like the 4-day comparison in the reference image.
+    function synth4Days(base) {
+      const b = Number(base) || 0;
+      const out = [b];
+      var prev = b;
+      for (var i = 0; i < 3; i++) {
+        const delta = (Math.random() - 0.5) * 0.18; // ±9%
+        prev = Math.max(0, Math.round(prev * (1 + delta)));
+        out.push(prev);
+      }
+      return out; // [day1, day2, day3, day4]
+    }
+
+    var _charts = [];
+    function destroyCharts() {
+      _charts.forEach(function (c) {
+        try { c.destroy(); } catch (e) {}
+      });
+      _charts = [];
+    }
+
+    // Legacy string-key presets (kept for back-compat).
+    const LEGACY_CHART_PRESETS = {
+      count_act: {
+        field: "COUNT_ACT",
+        title: "BIP BE Batch COUNT_ACT trend",
+        y_title: "Process Count",
+        series: ["CNT_day1", "CNT_day2", "CNT_day3", "CNT_day4"],
+      },
+      elap_time: {
+        field: "Elap_TIME",
+        title: "BIP BE Batch elapse time trend",
+        y_title: "Elapse Time in MMS",
+        series: ["Time_day1", "Time_day2", "Time_day3", "Time_day4"],
+      },
+    };
+
+    function resolveChart(entry) {
+      if (typeof entry === "string") return LEGACY_CHART_PRESETS[entry] || null;
+      if (!entry) return null;
+      if (entry.field || Array.isArray(entry.series)) return entry;
+      return null;
+    }
+
+    // Build a {cuname: value} map from a dataset row list.
+    // Tries `valueCol` first, then common fallbacks (VAL, VALUE, plus any
+    // "alternative field names" like the underlying column COUNT_ACT).
+    function indexDataset(rows, valueCol, altCols) {
+      const map = {};
+      if (!Array.isArray(rows) || !rows.length) return map;
+      // Build a case-insensitive lookup of keys in the first row so aliases
+      // like "Elp_TIME" in queries.json still match Oracle's "ELP_TIME".
+      const keysByUpper = {};
+      Object.keys(rows[0] || {}).forEach(function (k) {
+        keysByUpper[k.toUpperCase()] = k;
+      });
+      const tryCols = [valueCol]
+        .concat(altCols || [])
+        .concat(["VAL", "VALUE"]);
+      rows.forEach(function (r) {
+        if (!r || typeof r !== "object") return;
+        const key =
+          r.CUNAME != null ? String(r.CUNAME) :
+          r.SERVER != null ? String(r.SERVER) : null;
+        if (key == null) return;
+        var v = null;
+        for (var i = 0; i < tryCols.length; i++) {
+          const col = tryCols[i];
+          if (!col) continue;
+          const realKey = keysByUpper[String(col).toUpperCase()];
+          if (realKey && r[realKey] != null) { v = r[realKey]; break; }
+        }
+        const n = v == null ? null : Number(v);
+        map[key] = n == null || isNaN(n) ? null : n;
+      });
+      return map;
+    }
+
+    function drawCharts(root, rows, charts, serverDatasets) {
+      destroyCharts();
+      if (!Array.isArray(charts) || !charts.length || !rows.length) return;
+
+      if (typeof Chart === "undefined") {
+        // Chart.js failed to load (air-gapped box, CDN blocked, or /static/
+        // not served). Make that visible instead of silently drawing nothing.
+        root.querySelectorAll(".chart-box").forEach(function (box) {
+          box.innerHTML =
+            '<div style="padding:1rem;color:#b91c1c;font-weight:600;text-align:center;">' +
+            "Chart library not loaded.<br>" +
+            "Check /static/chart.umd.min.js is reachable." +
+            "</div>";
+        });
+        return;
+      }
+
+      const labels = rows.map(function (r) {
+        return r.CUNAME != null ? String(r.CUNAME) : String(r.SERVER || "");
+      });
+
+      // Match the reference image: blue, green, magenta, red.
+      const colors = ["#1f77ff", "#2ca02c", "#e83e8c", "#d62728"];
+      const datasetsMap = serverDatasets && typeof serverDatasets === "object"
+        ? serverDatasets
+        : {};
+
+      try {
+        console.log("[drawCharts] labels=", labels.length,
+                    "datasets keys=", Object.keys(datasetsMap));
+      } catch (_e) {}
+
+      charts.forEach(function (entry, idx) {
+        const def = resolveChart(entry);
+        if (!def) return;
+        const canvas = root.querySelector('canvas[data-chart-idx="' + idx + '"]');
+        if (!canvas) return;
+
+        // -------- Build series datasets --------
+        // Preferred path: chart.series is an array of {label, dataset} objects
+        // and the server returned a `datasets` map keyed by those dataset names.
+        // Fallback (demo, or empty dataset): value from main rows + synth4Days.
+        const rawSeries = Array.isArray(def.series) && def.series.length
+          ? def.series
+          : ["day1", "day2", "day3", "day4"];
+
+        const valueCol = def.value_col || "VAL";
+        const altCols = [def.field].concat(def.alt_fields || []).filter(Boolean);
+
+        const fieldKeys = altCols.slice();
+        const baseVals = rows.map(function (r) {
+          for (var k = 0; k < fieldKeys.length; k++) {
+            const v = r[fieldKeys[k]];
+            if (v != null) return Number(v) || 0;
+          }
+          return 0;
+        });
+
+        const builtSeries = rawSeries.slice(0, 4).map(function (s, i) {
+          const label = typeof s === "string" ? s : (s && s.label) || ("day" + (i + 1));
+          const dsName = typeof s === "object" && s ? s.dataset : null;
+          var data = null;
+          var source = "synth";
+
+          if (dsName) {
+            const dsRows = datasetsMap[dsName];
+            if (dsRows && !dsRows.error && Array.isArray(dsRows) && dsRows.length) {
+              const indexed = indexDataset(dsRows, valueCol, altCols);
+              // Plot whatever we got — including 0 (your matplotlib script
+              // does fillna(0) and plots those rows too).
+              data = labels.map(function (l) {
+                const v = indexed[l];
+                return v == null || isNaN(v) ? 0 : v;
+              });
+              source = "dataset:" + dsName + "(" + dsRows.length + " rows)";
+            } else if (dsRows && dsRows.error) {
+              try { console.warn("[drawCharts] dataset error", dsName, dsRows.error); } catch (_e) {}
+            } else {
+              try { console.warn("[drawCharts] dataset missing or empty:", dsName); } catch (_e) {}
+            }
+          }
+
+          if (!data) {
+            if (i === 0) {
+              data = baseVals.slice();
+              source = "main-table";
+            } else {
+              data = baseVals.map(function (v) { return synth4Days(v)[i]; });
+              source = "synth4Days";
+            }
+          }
+
+          try { console.log("[drawCharts]", def.title, label, "<-", source); } catch (_e) {}
+          return { label: label, data: data };
+        });
+
+        // Per-series marker styles (matches matplotlib: x, o, *, +).
+        // Chart.js names: crossRot ~ 'x', circle ~ 'o', star ~ '*', cross ~ '+'.
+        const defaultMarkers = ["crossRot", "circle", "star", "cross"];
+        const markers = Array.isArray(def.markers) && def.markers.length
+          ? def.markers
+          : defaultMarkers;
+
+        const datasets = builtSeries.map(function (s, i) {
+          return {
+            label: s.label,
+            data: s.data,
+            borderColor: colors[i],
+            backgroundColor: colors[i],
+            borderWidth: 1.3,
+            pointRadius: 4,
+            pointHoverRadius: 6,
+            pointStyle: markers[i] || "circle",
+            pointBackgroundColor: colors[i],
+            pointBorderColor: colors[i],
+            tension: 0,
+            fill: false,
+          };
+        });
+
+        const chart = new Chart(canvas, {
+          type: "line",
+          data: { labels: labels, datasets: datasets },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: "index", intersect: false },
+            plugins: {
+              title: {
+                display: true,
+                text: def.title || def.field,
+                font: { size: 15, weight: "bold" },
+                color: "#111827",
+                padding: { top: 4, bottom: 8 },
+              },
+              // Match matplotlib: legend inside the plot, top-right.
+              legend: {
+                display: true,
+                position: "top",
+                align: "end",
+                labels: {
+                  usePointStyle: true,
+                  boxWidth: 12,
+                  font: { size: 11 },
+                },
+              },
+              tooltip: { enabled: true },
+            },
+            scales: {
+              x: {
+                title: {
+                  display: true,
+                  text: def.x_title || "CUNAME",
+                  font: { size: 12, weight: "bold" },
+                },
+                // matplotlib: rotation=80, autoSkip disabled so every CU shows.
+                ticks: {
+                  maxRotation: 80,
+                  minRotation: 80,
+                  autoSkip: false,
+                  font: { size: 8 },
+                },
+                grid: { color: "rgba(0,0,0,0.06)" },
+              },
+              y: {
+                title: {
+                  display: true,
+                  text: def.y_title || "",
+                  font: { size: 11, weight: "bold" },
+                },
+                beginAtZero: true,
+                ticks: { font: { size: 10 } },
+                grid: { color: "rgba(0,0,0,0.08)" },
+              },
+            },
+          },
+        });
+        _charts.push(chart);
+      });
+    }
+
+    function escapeHtml(s) {
+      return s
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function sleep(ms) {
+      return new Promise(function (resolve) {
+        setTimeout(resolve, ms);
+      });
+    }
+
+    async function fetchJsonWithRetry(url, options, maxAttempts) {
+      var lastErr;
+      for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          var res = await fetch(url, options);
+          return res;
+        } catch (e) {
+          lastErr = e;
+          if (attempt < maxAttempts) await sleep(400 * attempt);
+        }
+      }
+      throw lastErr;
+    }
+
+    const currentProcessEl = document.getElementById("current-process");
+
+    function applyVariant(variant) {
+      // Strip any previous variant-* classes, then add the current one.
+      const toRemove = [];
+      resultEl.classList.forEach(function (c) {
+        if (c.indexOf("variant-") === 0) toRemove.push(c);
+      });
+      toRemove.forEach(function (c) { resultEl.classList.remove(c); });
+      if (variant) resultEl.classList.add("variant-" + variant);
+    }
+
+    async function runSanity(processId, btn) {
+      document.querySelectorAll("button.sanity.active").forEach(function (b) {
+        b.classList.remove("active");
+      });
+      btn.classList.add("active");
+      btn.disabled = true;
+      if (currentProcessEl) {
+        currentProcessEl.textContent = btn.textContent.trim() + " (" + processId + ")";
+      }
+      if (resultPlaceholder) resultPlaceholder.hidden = true;
+      resultEl.hidden = false;
+      resultTitle.textContent = processId;
+      resultBadge.textContent = "Running…";
+      resultBadge.className = "badge";
+      applyVariant("");
+      resultBody.innerHTML = '<p class="empty">Loading…</p>';
+
+      try {
+        var res = await fetchJsonWithRetry(
+          "/api/sanity/" + encodeURIComponent(processId),
+          { method: "POST", headers: { Accept: "application/json" } },
+          4
+        );
+        var data = await res.json();
+        if (data.ok) {
+          resultBadge.textContent = "";
+          resultBadge.className = "badge";
+          applyVariant(data.variant);
+          currentThresholds = Array.isArray(data.thresholds) ? data.thresholds : [];
+          try {
+            const sampleCols = (data.rows && data.rows[0]) ? Object.keys(data.rows[0]) : [];
+            console.log("[sanity]", processId, "rows:", (data.rows || []).length,
+              "thresholds:", currentThresholds.length, currentThresholds,
+              "columns:", sampleCols);
+            if (currentThresholds.length && sampleCols.length) {
+              const upper = new Set(sampleCols.map(function (k) { return k.toUpperCase(); }));
+              currentThresholds.forEach(function (r) {
+                const C = String(r.column || "").toUpperCase();
+                if (!upper.has(C)) {
+                  console.warn("[sanity] threshold column '" + C +
+                    "' not present in result columns: " + sampleCols.join(", "));
+                }
+              });
+            }
+          } catch (_) {}
+          resultBody.innerHTML = renderTable(data.rows || [], data.title, data.charts, data.columns, data.variant);
+          drawCharts(resultBody, data.rows || [], data.charts, data.datasets);
+        } else {
+          destroyCharts();
+          resultBadge.textContent = "Error";
+          resultBadge.className = "badge err";
+          resultBody.innerHTML =
+            '<div class="err-box">' + escapeHtml(data.error || "Unknown error") + "</div>";
+        }
+      } catch (e) {
+        destroyCharts();
+        resultBadge.textContent = "Error";
+        resultBadge.className = "badge err";
+        var msg =
+          String(e) +
+          "\n\nIf you see ERR_NETWORK_CHANGED: use http://127.0.0.1 with the PORT from the terminal " +
+          "(default 8765), turn VPN off briefly, or disable proxy for local addresses.";
+        resultBody.innerHTML = '<div class="err-box">' + escapeHtml(msg) + "</div>";
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    // -------- Process list: click handler --------
+    function wireProcessButton(btn) {
+      btn.addEventListener("click", () => {
+        runSanity(btn.getAttribute("data-process"), btn);
+      });
+    }
+    document.querySelectorAll("#proc-list button.sanity").forEach(wireProcessButton);
+
+    // -------- Remove-process modal --------
+    const rmModal = document.getElementById("remove-modal");
+    const rmForm = document.getElementById("remove-process-form");
+    const rmBtn = document.getElementById("remove-process-btn");
+    const rmCancel = document.getElementById("rp-cancel");
+    const rmDelete = document.getElementById("rp-delete");
+    const rmTarget = document.getElementById("rp-target");
+    const rmErr = document.getElementById("rp-error");
+
+    function rebuildRemoveOptions() {
+      const opts = ['<option value="">— Select a process —</option>'];
+      document.querySelectorAll("#proc-list .proc-row").forEach((row) => {
+        const pid = row.getAttribute("data-process");
+        const labelBtn = row.querySelector("button.sanity");
+        const label = labelBtn ? labelBtn.textContent.trim() : pid;
+        opts.push('<option value="' + pid + '">' + label + " (" + pid + ")</option>");
+      });
+      rmTarget.innerHTML = opts.join("");
+    }
+    function openRemoveModal() {
+      rebuildRemoveOptions();
+      rmTarget.value = "";
+      rmErr.textContent = "";
+      rmDelete.disabled = false;
+      rmModal.classList.add("show");
+      setTimeout(() => rmTarget.focus(), 50);
+    }
+    function closeRemoveModal() { rmModal.classList.remove("show"); }
+    if (rmBtn) rmBtn.addEventListener("click", openRemoveModal);
+    if (rmCancel) rmCancel.addEventListener("click", closeRemoveModal);
+    // Note: backdrop-click and Escape-key handlers are intentionally NOT
+    // wired up — the modal must only close via Cancel or a successful Delete.
+
+    rmForm.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      rmErr.textContent = "";
+      const pid = rmTarget.value;
+      if (!pid) { rmErr.textContent = "Pick a process first."; return; }
+      if (!confirm("Delete process " + pid + "?\nThis updates queries.json.")) return;
+      rmDelete.disabled = true;
+      try {
+        const res = await fetch("/api/processes/" + encodeURIComponent(pid), {
+          method: "DELETE",
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          rmErr.textContent = data.error || ("HTTP " + res.status);
+          rmDelete.disabled = false;
+          return;
+        }
+        const row = document.querySelector(
+          '#proc-list .proc-row[data-process="' + pid + '"]'
+        );
+        if (row) row.remove();
+        closeRemoveModal();
+      } catch (e) {
+        rmErr.textContent = e.message;
+        rmDelete.disabled = false;
+      }
+    });
+
+    // -------- Add / Modify process modal --------
+    const addModal = document.getElementById("add-modal");
+    const addForm = document.getElementById("add-process-form");
+    const addBtn = document.getElementById("add-process-btn");
+    const addCancel = document.getElementById("ap-cancel");
+    const addSave = document.getElementById("ap-save");
+    const addErr = document.getElementById("ap-error");
+    const addTitle = document.getElementById("add-modal-title");
+    const addTarget = document.getElementById("ap-target");
+    const apId = document.getElementById("ap-id");
+    const apLabel = document.getElementById("ap-label");
+    const apDesc = document.getElementById("ap-desc");
+    const apVariant = document.getElementById("ap-variant");
+    const apTitle = document.getElementById("ap-title");
+    const apSql = document.getElementById("ap-sql");
+
+    function rebuildTargetOptions() {
+      // Reset dropdown to "— Add new —" + every current process in the sidebar.
+      const opts = ['<option value="">— Add new —</option>'];
+      document.querySelectorAll("#proc-list .proc-row").forEach((row) => {
+        const pid = row.getAttribute("data-process");
+        const labelBtn = row.querySelector("button.sanity");
+        const label = labelBtn ? labelBtn.textContent.trim() : pid;
+        opts.push('<option value="' + pid + '">' + label + " (" + pid + ")</option>");
+      });
+      addTarget.innerHTML = opts.join("");
+    }
+
+    function resetFormForAdd() {
+      addTitle.textContent = "Add a new process";
+      apId.readOnly = false;
+      apId.value = "";
+      apLabel.value = "";
+      apDesc.value = "";
+      apVariant.value = "";
+      apTitle.value = "";
+      apSql.value = "";
+      clearThresholdRows();
+      addErr.textContent = "";
+    }
+
+    // -------- Threshold rules (Add/Modify modal) --------
+    const thRowsEl = document.getElementById("threshold-rows");
+    const thAddBtn = document.getElementById("ap-add-threshold");
+    const thStatusEl = document.getElementById("threshold-status");
+    const thColDataList = document.getElementById("th-col-options");
+    function setThStatus(msg, empty) {
+      if (!thStatusEl) return;
+      thStatusEl.textContent = msg || "";
+      thStatusEl.classList.toggle("empty", !!empty);
+    }
+    function populateColumnHints(colNames) {
+      if (!thColDataList) return;
+      const seen = new Set();
+      const html = (colNames || [])
+        .map(function (c) {
+          const C = String(c || "").toUpperCase().trim();
+          if (!C || seen.has(C)) return "";
+          seen.add(C);
+          return '<option value="' + C + '"></option>';
+        })
+        .join("");
+      thColDataList.innerHTML = html;
+    }
+    function clearThresholdRows() { thRowsEl.innerHTML = ""; setThStatus("", true); }
+    // Useful preset colours – ordered so the most common (red / orange /
+    // green) sit on the left.  "" entries are reserved for a "custom"
+    // chooser button rendered separately.
+    const SWATCH_PALETTE = [
+      { hex: "#f8a5a5", name: "Red (alert)" },
+      { hex: "#FF6347", name: "Tomato red (BIP)" },
+      { hex: "#fdba74", name: "Dark orange" },
+      { hex: "#fed7aa", name: "Orange (warn)" },
+      { hex: "#EEE8AA", name: "Pale yellow (BIP)" },
+      { hex: "#fff6ea", name: "Warm white" },
+      { hex: "#b7f0a8", name: "Green (ok)" },
+      { hex: "#90EE90", name: "Light green (BIP)" },
+      { hex: "#bae6fd", name: "Sky blue" },
+      { hex: "#a78bfa", name: "Purple" },
+      { hex: "#9ca3af", name: "Grey" },
+      { hex: "#ffffff", name: "White" },
+    ];
+
+    function buildSwatchPickerHtml(initial) {
+      const sel = String(initial || "").toLowerCase();
+      const items = SWATCH_PALETTE.map(function (s) {
+        const isSel = s.hex.toLowerCase() === sel;
+        return (
+          '<button type="button" class="swatch' + (isSel ? " selected" : "") +
+          '" data-color="' + s.hex + '" style="background:' + s.hex +
+          '" title="' + s.name + '" aria-label="' + s.name + '"></button>'
+        );
+      }).join("");
+      return (
+        '<div class="th-color-picker">' +
+          items +
+          '<button type="button" class="swatch swatch-custom" title="Custom colour…" aria-label="Custom colour">…</button>' +
+          '<input type="hidden" class="th-color" value="' + (initial || "#fed7aa") + '">' +
+          '<input type="color" class="th-color-native" value="' + (initial || "#fed7aa") + '" tabindex="-1">' +
+        '</div>'
+      );
+    }
+
+    function wireSwatchPicker(row) {
+      const hidden = row.querySelector(".th-color");
+      const native = row.querySelector(".th-color-native");
+      const swatches = row.querySelectorAll(".th-color-picker .swatch[data-color]");
+      function selectColor(hex) {
+        hidden.value = hex;
+        if (native) native.value = hex;
+        var matched = false;
+        swatches.forEach(function (s) {
+          const isMatch = s.getAttribute("data-color").toLowerCase() === hex.toLowerCase();
+          s.classList.toggle("selected", isMatch);
+          if (isMatch) matched = true;
+        });
+        // If the current colour isn't a preset, mark the custom button so the
+        // user can see at least *something* is selected.
+        const customBtn = row.querySelector(".swatch-custom");
+        if (customBtn) {
+          customBtn.classList.toggle("selected", !matched);
+          customBtn.style.background = matched ? "#f9fafb" : hex;
+          customBtn.style.color = matched ? "#6b7280" : "#111827";
+        }
+      }
+      swatches.forEach(function (s) {
+        s.addEventListener("click", function () { selectColor(s.getAttribute("data-color")); });
+      });
+      const customBtn = row.querySelector(".swatch-custom");
+      if (customBtn && native) {
+        customBtn.addEventListener("click", function () { native.click(); });
+        native.addEventListener("input", function () { selectColor(native.value); });
+        native.addEventListener("change", function () { selectColor(native.value); });
+      }
+      // Apply initial state (mark the matching swatch / custom button).
+      selectColor(hidden.value || "#fed7aa");
+    }
+
+    function addThresholdRow(rule) {
+      rule = rule || {};
+      const row = document.createElement("div");
+      row.className = "threshold-row";
+      const initialColor = rule.color || "#fed7aa";
+      row.innerHTML =
+        '<input type="text" class="th-col" placeholder="COLUMN" aria-label="Column" maxlength="64" list="th-col-options" autocomplete="off" required>' +
+        '<select class="th-op" aria-label="Operator">' +
+          '<option value="&gt;">&gt;</option>' +
+          '<option value="&gt;=">&gt;=</option>' +
+          '<option value="&lt;">&lt;</option>' +
+          '<option value="&lt;=">&lt;=</option>' +
+          '<option value="==">==</option>' +
+          '<option value="!=">!=</option>' +
+          '<option value="like">like</option>' +
+          '<option value="not like">not like</option>' +
+        '</select>' +
+        '<input type="text" class="th-val" placeholder="10  |  %WARN%  |  sysdate-15" aria-label="Value" required>' +
+        buildSwatchPickerHtml(initialColor) +
+        '<button type="button" class="th-del" title="Remove rule" aria-label="Remove rule">✕</button>';
+      thRowsEl.appendChild(row);
+      if (rule.column) row.querySelector(".th-col").value = String(rule.column).toUpperCase();
+      if (rule.op) row.querySelector(".th-op").value = rule.op;
+      if (rule.value !== undefined) row.querySelector(".th-val").value = String(rule.value);
+      wireSwatchPicker(row);
+      row.querySelector(".th-del").addEventListener("click", () => row.remove());
+    }
+    function collectThresholdRules() {
+      const rules = [];
+      const incomplete = [];
+      thRowsEl.querySelectorAll(".threshold-row").forEach((row, idx) => {
+        const col = row.querySelector(".th-col").value.trim().toUpperCase();
+        const op  = row.querySelector(".th-op").value;
+        const val = row.querySelector(".th-val").value.trim();
+        const color = row.querySelector(".th-color").value;
+        if (!col && val === "") return; // user added an empty row and didn't fill it
+        if (!col || val === "") {
+          incomplete.push(idx + 1);
+          return;
+        }
+        rules.push({ column: col, op: op, value: val, color: color });
+      });
+      if (incomplete.length) {
+        throw new Error(
+          "Threshold rule #" + incomplete.join(", #") +
+          " is missing a Column or Value. Fill both fields, or click the ✕ to remove the row."
+        );
+      }
+      return rules;
+    }
+    if (thAddBtn) thAddBtn.addEventListener("click", () => { addThresholdRow(); setThStatus("", true); });
+
+    async function loadProcessIntoForm(pid) {
+      addErr.textContent = "Loading…";
+      try {
+        const res = await fetch("/api/processes/" + encodeURIComponent(pid));
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          addErr.textContent = data.error || ("HTTP " + res.status);
+          return;
+        }
+        const e = data.entry || {};
+        addTitle.textContent = "Modify process " + pid;
+        apId.value = pid;
+        apId.readOnly = true;
+        apLabel.value = e.label || "";
+        apDesc.value = e.description || "";
+        apVariant.value = e.variant || "";
+        apTitle.value = e.title_template || "";
+        apSql.value = e.sql || "";
+        clearThresholdRows();
+        const existing = Array.isArray(e.thresholds) ? e.thresholds : [];
+        try { console.log("[modify]", pid, "loaded", existing.length, "threshold rule(s)", existing); } catch (_) {}
+        existing.forEach(function (rule) { addThresholdRow(rule); });
+        if (existing.length > 0) {
+          setThStatus(existing.length + " existing rule(s) loaded from queries.json — edit, add or remove and click Save.", false);
+        } else {
+          // Show an empty editable row up-front so the user doesn't have to
+          // hunt for the "+ Add threshold rule" button before configuring.
+          addThresholdRow();
+          setThStatus("No threshold rules defined yet. Fill the row below or click \"+ Add threshold rule\" for more.", true);
+        }
+        addErr.textContent = "";
+        // Discover the actual column names returned by this process's SQL so
+        // the column field can offer a dropdown – this is the #1 cause of
+        // "I added a threshold but the colour didn't apply": typos / wrong
+        // case in the column name (Oracle returns aliases UPPERCASED).
+        populateColumnHints([]);
+        try {
+          const sres = await fetch("/api/sanity/" + encodeURIComponent(pid), {
+            method: "POST",
+            headers: { Accept: "application/json" },
+          });
+          const sdata = await sres.json();
+          if (sdata && sdata.ok && Array.isArray(sdata.rows) && sdata.rows.length) {
+            const cols = Object.keys(sdata.rows[0]);
+            populateColumnHints(cols);
+            try { console.log("[modify]", pid, "available columns:", cols); } catch (_) {}
+          } else if (sdata && Array.isArray(sdata.columns)) {
+            populateColumnHints(sdata.columns);
+          }
+        } catch (sErr) {
+          try { console.warn("[modify] column discovery failed:", sErr); } catch (_) {}
+        }
+      } catch (err) {
+        addErr.textContent = err.message;
+      }
+    }
+
+    addTarget.addEventListener("change", (ev) => {
+      const pid = ev.target.value;
+      if (!pid) {
+        resetFormForAdd();
+      } else {
+        loadProcessIntoForm(pid);
+      }
+    });
+
+    function openAddModal() {
+      rebuildTargetOptions();
+      addTarget.value = "";
+      resetFormForAdd();
+      addModal.classList.add("show");
+      setTimeout(() => apId.focus(), 50);
+    }
+    function closeAddModal() { addModal.classList.remove("show"); }
+    if (addBtn) addBtn.addEventListener("click", openAddModal);
+    if (addCancel) addCancel.addEventListener("click", closeAddModal);
+    // Note: backdrop-click and Escape-key handlers are intentionally NOT
+    // wired up — the modal must only close via Cancel or a successful Save.
+
+    addForm.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      addErr.textContent = "";
+      addSave.disabled = true;
+      const isModify = !!addTarget.value;
+      const pid = (isModify ? addTarget.value : apId.value.trim().toUpperCase());
+      var collectedRules;
+      try {
+        collectedRules = collectThresholdRules();
+      } catch (validationErr) {
+        addErr.textContent = validationErr.message;
+        addSave.disabled = false;
+        return;
+      }
+      const payload = {
+        process_id: pid,
+        label: apLabel.value.trim(),
+        description: apDesc.value.trim(),
+        variant: apVariant.value,
+        title_template: apTitle.value.trim(),
+        sql: apSql.value.trim(),
+        thresholds: collectedRules,
+      };
+      try { console.log("[save]", isModify ? "PUT" : "POST", pid, "payload:", payload); } catch (_) {}
+      const url = isModify
+        ? ("/api/processes/" + encodeURIComponent(pid))
+        : "/api/processes";
+      const method = isModify ? "PUT" : "POST";
+      try {
+        const res = await fetch(url, {
+          method: method,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          addErr.textContent = data.error || ("HTTP " + res.status);
+          addSave.disabled = false;
+          return;
+        }
+        if (isModify) {
+          // Update the existing sidebar button's label + tooltip in-place.
+          const row = document.querySelector(
+            '#proc-list .proc-row[data-process="' + pid + '"]'
+          );
+          if (row) {
+            const sBtn = row.querySelector("button.sanity");
+            if (sBtn) {
+              sBtn.textContent = data.process.label || pid;
+              sBtn.title = data.process.description || "";
+            }
+          }
+        } else {
+          // Append a brand-new sidebar row (the Remove modal picks it up on
+          // next open via rebuildRemoveOptions()).
+          const list = document.getElementById("proc-list");
+          const row = document.createElement("div");
+          row.className = "proc-row";
+          row.setAttribute("data-process", data.process_id);
+          row.innerHTML =
+            '<button type="button" class="sanity" data-process="' +
+            data.process_id + '" title="' + (data.process.description || "") + '">' +
+            (data.process.label || data.process_id) + "</button>";
+          list.appendChild(row);
+          wireProcessButton(row.querySelector("button.sanity"));
+        }
+        // Verify what actually got persisted to queries.json by re-fetching
+        // the entry. This catches the silent-drop case (e.g. backend stripped
+        // a rule it considered invalid) so the user gets immediate feedback.
+        var savedCount = collectedRules.length;
+        try {
+          const vres = await fetch("/api/processes/" + encodeURIComponent(pid));
+          const vdata = await vres.json();
+          if (vres.ok && vdata.ok && vdata.entry) {
+            const persisted = Array.isArray(vdata.entry.thresholds) ? vdata.entry.thresholds : [];
+            savedCount = persisted.length;
+            try { console.log("[save] verified", pid, "thresholds in queries.json:", persisted); } catch (_) {}
+            if (collectedRules.length && persisted.length === 0) {
+              addErr.textContent =
+                "Save returned OK but no threshold rules were persisted. " +
+                "Check the server log for validation errors.";
+              addSave.disabled = false;
+              return;
+            }
+          }
+        } catch (_) {}
+        closeAddModal();
+        // Briefly show a confirmation badge with how many rules were saved.
+        try {
+          if (resultBadge) {
+            resultBadge.textContent =
+              "Saved " + pid + (savedCount ? " with " + savedCount + " threshold rule(s)" : "");
+            resultBadge.className = "badge ok";
+            setTimeout(function () {
+              if (resultBadge.textContent.indexOf("Saved " + pid) === 0) {
+                resultBadge.textContent = "";
+                resultBadge.className = "badge";
+              }
+            }, 4000);
+          }
+        } catch (_) {}
+        // Auto-run the process we just saved so the new colour / threshold
+        // rules take effect immediately without the user needing to click
+        // the sidebar button again.
+        const sidebarBtn = document.querySelector(
+          '#proc-list .proc-row[data-process="' + pid + '"] button.sanity'
+        );
+        if (sidebarBtn) sidebarBtn.click();
+      } catch (e) {
+        addErr.textContent = e.message;
+      } finally {
+        addSave.disabled = false;
+      }
+    });
+  </script>
+
+  <!-- Amdocs "make it amazing" wordmark, fixed at the bottom-right. -->
+  <a class="brand-footer" href="https://www.amdocs.com" target="_blank" rel="noopener"
+     title="Amdocs — make it amazing">
+    <img src="/static/amdocs-brand.png" alt="Amdocs — make it amazing">
+  </a>
+</body>
+</html>
